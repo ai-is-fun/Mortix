@@ -1,0 +1,578 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { createMortixApp, type ResolvedTheme } from '@mortix/sdk'
+
+interface NoteItem {
+  id: string
+  title: string
+  content: string
+  pinned: boolean
+  updatedAt: number
+}
+
+const mortix = createMortixApp({ appId: 'quick-notes' })
+
+const theme = ref<ResolvedTheme>('light')
+const notes = ref<NoteItem[]>([])
+const activeId = ref<string | null>(null)
+const searchQuery = ref('')
+const saveStatus = ref<'idle' | 'saving' | 'saved'>('idle')
+const loaded = ref(false)
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let unsubscribeTheme: (() => void) | null = null
+
+const sortedNotes = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  const filtered = q
+    ? notes.value.filter(
+        (n) =>
+          n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q),
+      )
+    : notes.value
+
+  return [...filtered].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    return b.updatedAt - a.updatedAt
+  })
+})
+
+const activeNote = computed(
+  () => notes.value.find((n) => n.id === activeId.value) ?? null,
+)
+
+const charCount = computed(() => activeNote.value?.content.length ?? 0)
+
+function applyTheme(next: ResolvedTheme) {
+  theme.value = next
+  document.documentElement.dataset.theme = next
+}
+
+async function persistNotes() {
+  if (!loaded.value) return
+  saveStatus.value = 'saving'
+  await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
+  saveStatus.value = 'saved'
+}
+
+function scheduleSave() {
+  if (!loaded.value) return
+  saveStatus.value = 'saving'
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    void persistNotes()
+  }, 220)
+}
+
+function createNote() {
+  const newNote: NoteItem = {
+    id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: '未命名笔记',
+    content: '',
+    pinned: false,
+    updatedAt: Date.now(),
+  }
+  notes.value.unshift(newNote)
+  activeId.value = newNote.id
+  void persistNotes()
+}
+
+function updateActiveTitle(val: string) {
+  if (!activeNote.value) return
+  activeNote.value.title = val
+  activeNote.value.updatedAt = Date.now()
+  scheduleSave()
+}
+
+function updateActiveContent(val: string) {
+  if (!activeNote.value) return
+  activeNote.value.content = val
+  activeNote.value.updatedAt = Date.now()
+  scheduleSave()
+}
+
+function togglePin(note: NoteItem) {
+  note.pinned = !note.pinned
+  note.updatedAt = Date.now()
+  void persistNotes()
+  void mortix.notify(note.pinned ? '已置顶笔记' : '已取消置顶', 'info')
+}
+
+function deleteNote(noteId: string) {
+  const idx = notes.value.findIndex((n) => n.id === noteId)
+  if (idx === -1) return
+  const removed = notes.value[idx]
+  notes.value.splice(idx, 1)
+  if (activeId.value === noteId) {
+    activeId.value = sortedNotes.value[0]?.id ?? null
+  }
+  void persistNotes()
+  void mortix.notify(`已删除「${removed?.title || '笔记'}」`, 'info')
+}
+
+function exportMarkdown() {
+  if (!activeNote.value) return
+  const md = `# ${activeNote.value.title || '未命名笔记'}\n\n${activeNote.value.content}\n`
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const safeName = (activeNote.value.title || 'note').replace(/[\\/:*?"<>|]/g, '_')
+  a.href = url
+  a.download = `${safeName}.md`
+  a.click()
+  URL.revokeObjectURL(url)
+  void mortix.notify(`已导出 ${safeName}.md`, 'success')
+}
+
+function formatTime(ts: number): string {
+  const d = new Date(ts)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`
+}
+
+onMounted(async () => {
+  applyTheme(await mortix.theme.get())
+  unsubscribeTheme = mortix.theme.onChange(applyTheme)
+
+  const stored = await mortix.storage.get<NoteItem[]>('notes')
+  if (Array.isArray(stored)) {
+    notes.value = stored
+  } else {
+    notes.value = [
+      {
+        id: 'welcome-note',
+        title: '欢迎使用轻笔记',
+        content:
+          '这是一个运行在 Mortix 平台中的独立 Vue 3 离线应用。\n\n无论你在 Mortix 容器内打开，还是安装到桌面作为独立 PWA 打开，所有笔记都实时保存在同一份本地 IndexedDB 中，断网也完全可用。',
+        pinned: true,
+        updatedAt: Date.now(),
+      },
+    ]
+    await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
+  }
+
+  loaded.value = true
+  saveStatus.value = 'saved'
+  activeId.value = sortedNotes.value[0]?.id ?? null
+})
+
+watch(
+  () => notes.value.length,
+  (len) => {
+    if (len > 0 && !activeNote.value) {
+      activeId.value = sortedNotes.value[0]?.id ?? null
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  if (saveTimer) clearTimeout(saveTimer)
+  unsubscribeTheme?.()
+})
+</script>
+
+<template>
+  <div class="notes-app">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="app-brand">
+          <span class="dot" />
+          <strong>轻笔记</strong>
+          <span class="mode-badge">
+            {{ mortix.mode === 'embedded' ? 'Mortix 容器' : '独立离线 PWA' }}
+          </span>
+        </div>
+        <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
+          + 新建
+        </button>
+      </div>
+
+      <div class="search-wrap">
+        <input
+          id="input-note-search"
+          v-model="searchQuery"
+          type="search"
+          class="search-input"
+          placeholder="搜索笔记标题或正文..."
+        />
+      </div>
+
+      <div class="note-list">
+        <div v-if="sortedNotes.length === 0" class="empty-list">
+          暂无笔记，点击右上角新建一篇吧。
+        </div>
+        <button
+          v-for="item in sortedNotes"
+          :key="item.id"
+          type="button"
+          class="note-row"
+          :class="{ active: item.id === activeId }"
+          @click="activeId = item.id"
+        >
+          <div class="note-row-top">
+            <span class="note-row-title">{{ item.title || '未命名笔记' }}</span>
+            <span v-if="item.pinned" class="pin-badge">置顶</span>
+          </div>
+          <div class="note-row-preview">
+            {{ item.content.slice(0, 48) || '空白内容' }}
+          </div>
+          <div class="note-row-time">{{ formatTime(item.updatedAt) }}</div>
+        </button>
+      </div>
+    </aside>
+
+    <main class="editor-pane">
+      <template v-if="activeNote">
+        <div class="editor-toolbar">
+          <span class="save-indicator">
+            {{ saveStatus === 'saving' ? '正在保存...' : '已离线保存' }} · {{ charCount }} 字
+          </span>
+          <div class="toolbar-actions">
+            <button
+              id="btn-pin-note"
+              type="button"
+              class="btn-ghost"
+              @click="togglePin(activeNote)"
+            >
+              {{ activeNote.pinned ? '取消置顶' : '置顶' }}
+            </button>
+            <button id="btn-export-md" type="button" class="btn-ghost" @click="exportMarkdown">
+              导出 .md
+            </button>
+            <button
+              id="btn-delete-note"
+              type="button"
+              class="btn-ghost danger"
+              @click="deleteNote(activeNote.id)"
+            >
+              删除
+            </button>
+          </div>
+        </div>
+
+        <input
+          id="input-note-title"
+          :value="activeNote.title"
+          type="text"
+          class="title-input"
+          placeholder="输入笔记标题..."
+          @input="updateActiveTitle(($event.target as HTMLInputElement).value)"
+        />
+
+        <textarea
+          id="textarea-note-content"
+          :value="activeNote.content"
+          class="content-textarea"
+          placeholder="开始记录想法，支持离线自动保存..."
+          @input="updateActiveContent(($event.target as HTMLTextAreaElement).value)"
+        />
+      </template>
+
+      <div v-else class="empty-editor">
+        <h2>选择或新建一篇笔记</h2>
+        <button type="button" class="btn-primary" @click="createNote">创建第一篇笔记</button>
+      </div>
+    </main>
+  </div>
+</template>
+
+<style>
+:root {
+  --n-bg: #fffdf8;
+  --n-sidebar: #f7f3ea;
+  --n-surface: #ffffff;
+  --n-hover: #efe9dc;
+  --n-active: #ebe2cf;
+  --n-border: #e7dfd0;
+  --n-text: #1c1917;
+  --n-muted: #78716c;
+  --n-accent: #d97706;
+  --n-danger: #dc2626;
+}
+
+:root[data-theme="dark"] {
+  --n-bg: #141416;
+  --n-sidebar: #1b1b1e;
+  --n-surface: #1f2024;
+  --n-hover: #27272c;
+  --n-active: #302d26;
+  --n-border: #2c2d32;
+  --n-text: #f4f4f5;
+  --n-muted: #a1a1aa;
+  --n-accent: #f59e0b;
+  --n-danger: #ef4444;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--n-bg);
+  color: var(--n-text);
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+.notes-app {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  height: 100dvh;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--n-sidebar);
+  border-right: 1px solid var(--n-border);
+  min-height: 0;
+}
+
+.sidebar-head {
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--n-accent);
+  flex-shrink: 0;
+}
+
+.mode-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--n-surface);
+  border: 1px solid var(--n-border);
+  color: var(--n-muted);
+  white-space: nowrap;
+}
+
+.btn-primary {
+  border: none;
+  border-radius: 8px;
+  padding: 7px 11px;
+  background: var(--n-accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-primary:hover {
+  filter: brightness(0.95);
+}
+
+.search-wrap {
+  padding: 0 14px 10px;
+}
+
+.search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--n-border);
+  background: var(--n-surface);
+  color: var(--n-text);
+  font-size: 13px;
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--n-accent);
+}
+
+.note-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.empty-list {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--n-muted);
+}
+
+.note-row {
+  text-align: left;
+  width: 100%;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-row:hover {
+  background: var(--n-hover);
+}
+
+.note-row.active {
+  background: var(--n-active);
+  border-color: var(--n-border);
+}
+
+.note-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.note-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--n-accent);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.note-row-preview {
+  font-size: 12px;
+  color: var(--n-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-row-time {
+  font-size: 11px;
+  color: var(--n-muted);
+}
+
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 28px 24px;
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--n-border);
+  flex-wrap: wrap;
+}
+
+.save-indicator {
+  font-size: 12px;
+  color: var(--n-muted);
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-ghost {
+  border: 1px solid var(--n-border);
+  border-radius: 7px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--n-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn-ghost:hover {
+  background: var(--n-hover);
+}
+
+.btn-ghost.danger:hover {
+  color: var(--n-danger);
+  border-color: var(--n-danger);
+}
+
+.title-input {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--n-text);
+  font-size: 24px;
+  font-weight: 700;
+  padding: 18px 0 10px;
+  letter-spacing: -0.02em;
+}
+
+.content-textarea {
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--n-text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.empty-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--n-muted);
+}
+
+@media (max-width: 720px) {
+  .notes-app {
+    grid-template-columns: 1fr;
+    grid-template-rows: 220px 1fr;
+  }
+
+  .sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--n-border);
+  }
+
+  .editor-pane {
+    padding: 12px 16px 20px;
+  }
+}
+</style>
