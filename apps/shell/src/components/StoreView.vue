@@ -1,0 +1,705 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import type { InstalledAppRecord, MortixRegistryIndex, RegistryAppEntry } from '@mortix/sdk'
+import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
+import {
+  fetchManifestPreview,
+  installOrUpdateApp,
+  type InstallProgress,
+  type ManifestPreview,
+} from '../core/installer.js'
+import { fetchRegistryIndex, normalizeRegistryUrl } from '../core/registry.js'
+import { pushToast } from '../core/toasts.js'
+import AppIcon from './AppIcon.vue'
+
+const props = defineProps<{
+  installedApps: InstalledAppRecord[]
+  registries: RegistryRecord[]
+}>()
+
+const emit = defineEmits<{
+  (e: 'installed', app: InstalledAppRecord): void
+  (e: 'open', app: InstalledAppRecord): void
+  (e: 'registriesChanged'): void
+}>()
+
+// Remote URL direct install state
+const remoteUrl = ref('')
+const previewLoading = ref(false)
+const previewError = ref<string | null>(null)
+const preview = ref<ManifestPreview | null>(null)
+
+const installingKey = ref<string | null>(null)
+const progress = ref<InstallProgress | null>(null)
+
+// Registry store state
+interface LoadedRegistry {
+  url: string
+  index?: MortixRegistryIndex
+  loading: boolean
+  fromCache: boolean
+  error?: string
+}
+
+const loadedRegistries = ref<Record<string, LoadedRegistry>>({})
+const newRegistryUrl = ref('')
+const addingRegistry = ref(false)
+
+const exampleUrlChips = [
+  { label: '轻笔记 (示例)', url: 'http://localhost:4174/apps/quick-notes/' },
+  { label: '番茄专注 (示例)', url: 'http://localhost:4174/apps/focus-timer/' },
+]
+
+const installedMap = computed(() => {
+  const map = new Map<string, InstalledAppRecord>()
+  for (const app of props.installedApps) {
+    map.set(app.id, app)
+  }
+  return map
+})
+
+const progressPercent = computed(() => {
+  if (!progress.value || progress.value.total <= 0) return 0
+  return Math.min(100, Math.round((progress.value.loaded / progress.value.total) * 100))
+})
+
+async function handlePreview() {
+  previewError.value = null
+  preview.value = null
+  previewLoading.value = true
+  try {
+    preview.value = await fetchManifestPreview(remoteUrl.value)
+  } catch (err) {
+    previewError.value = err instanceof Error ? err.message : '解析失败'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+async function handleInstallFromUrl(targetUrl: string, key: string) {
+  if (installingKey.value) return
+  installingKey.value = key
+  progress.value = { phase: 'manifest', loaded: 0, total: 1 }
+  try {
+    const record = await installOrUpdateApp(targetUrl, (p) => {
+      progress.value = p
+    })
+    pushToast(`「${record.manifest.name}」已缓存到本地，支持离线运行`, 'success')
+    emit('installed', record)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '安装失败'
+    pushToast(msg, 'error')
+    if (key === 'manual') {
+      previewError.value = msg
+    }
+  } finally {
+    installingKey.value = null
+    progress.value = null
+  }
+}
+
+async function refreshRegistry(record: RegistryRecord) {
+  loadedRegistries.value[record.url] = {
+    url: record.url,
+    index: record.cachedIndex,
+    loading: true,
+    fromCache: false,
+  }
+  try {
+    const result = await fetchRegistryIndex(record)
+    loadedRegistries.value[record.url] = {
+      url: record.url,
+      index: result.index,
+      loading: false,
+      fromCache: result.fromCache,
+      error: result.error,
+    }
+  } catch (err) {
+    loadedRegistries.value[record.url] = {
+      url: record.url,
+      index: record.cachedIndex,
+      loading: false,
+      fromCache: Boolean(record.cachedIndex),
+      error: err instanceof Error ? err.message : '加载商店源失败',
+    }
+  }
+}
+
+async function refreshAllRegistries() {
+  await Promise.all(props.registries.map((r) => refreshRegistry(r)))
+}
+
+async function handleAddRegistry() {
+  if (!newRegistryUrl.value.trim() || addingRegistry.value) return
+  addingRegistry.value = true
+  try {
+    const normalized = normalizeRegistryUrl(newRegistryUrl.value)
+    const record: RegistryRecord = { url: normalized, addedAt: Date.now() }
+    const result = await fetchRegistryIndex(record)
+    await saveRegistry(result.record)
+    newRegistryUrl.value = ''
+    emit('registriesChanged')
+    loadedRegistries.value[normalized] = {
+      url: normalized,
+      index: result.index,
+      loading: false,
+      fromCache: result.fromCache,
+    }
+    pushToast(`已添加商店源：${result.index.name}`, 'success')
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '添加商店源失败', 'error')
+  } finally {
+    addingRegistry.value = false
+  }
+}
+
+async function handleRemoveRegistry(url: string) {
+  await deleteRegistry(url)
+  delete loadedRegistries.value[url]
+  emit('registriesChanged')
+  pushToast('已移除商店源', 'info')
+}
+
+function getEntryState(entry: RegistryAppEntry): 'install' | 'update' | 'installed' {
+  const existing = installedMap.value.get(entry.id)
+  if (!existing) return 'install'
+  if (existing.manifest.version !== entry.version) return 'update'
+  return 'installed'
+}
+
+function openInstalledEntry(entry: RegistryAppEntry) {
+  const existing = installedMap.value.get(entry.id)
+  if (existing) emit('open', existing)
+}
+
+onMounted(() => {
+  void refreshAllRegistries()
+})
+</script>
+
+<template>
+  <section class="store-section">
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">发现与安装</h1>
+        <p class="page-subtitle">
+          通过远程 URL 直接拉取安装，或浏览静态 JSON 应用商店源。安装后的资源将完整缓存到本地，断网亦可运行。
+        </p>
+      </div>
+    </div>
+
+    <!-- Direct Remote URL Installer -->
+    <div class="surface-card panel-card">
+      <div class="panel-head">
+        <h2 class="panel-title">从远程 URL 安装应用</h2>
+        <span class="badge">CORS 静态包 · mortix-manifest.json</span>
+      </div>
+
+      <form class="url-form" @submit.prevent="handlePreview">
+        <input
+          id="input-remote-url"
+          v-model="remoteUrl"
+          type="url"
+          class="input url-input"
+          placeholder="输入应用地址或清单 JSON URL，例如 http://localhost:4174/apps/quick-notes/"
+          required
+        />
+        <button
+          id="btn-preview-url"
+          type="submit"
+          class="btn"
+          :disabled="previewLoading || Boolean(installingKey)"
+        >
+          {{ previewLoading ? '解析中...' : '解析清单' }}
+        </button>
+        <button
+          id="btn-direct-install"
+          type="button"
+          class="btn btn-primary"
+          :disabled="!remoteUrl.trim() || Boolean(installingKey)"
+          @click="handleInstallFromUrl(remoteUrl, 'manual')"
+        >
+          {{ installingKey === 'manual' ? '安装中...' : '直接安装' }}
+        </button>
+      </form>
+
+      <div class="example-chips">
+        <span class="chip-label">快捷填入示例地址：</span>
+        <button
+          v-for="chip in exampleUrlChips"
+          :key="chip.url"
+          type="button"
+          class="chip-btn"
+          @click="
+            remoteUrl = chip.url;
+            handlePreview()
+          "
+        >
+          {{ chip.label }}
+        </button>
+      </div>
+
+      <p v-if="previewError" class="error-banner">{{ previewError }}</p>
+
+      <div v-if="installingKey === 'manual' && progress" class="progress-box">
+        <div class="progress-meta">
+          <span>
+            {{
+              progress.phase === 'manifest'
+                ? '正在读取应用清单...'
+                : progress.phase === 'downloading'
+                  ? `正在离线缓存资源 (${progress.loaded}/${progress.total})`
+                  : '正在写入本地存储...'
+            }}
+          </span>
+          <span>{{ progressPercent }}%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" :style="{ width: `${progressPercent}%` }" />
+        </div>
+      </div>
+
+      <div v-if="preview" class="preview-card">
+        <AppIcon
+          :src="preview.iconPreviewUrl"
+          :name="preview.manifest.name"
+          :theme-color="preview.manifest.themeColor"
+          :size="52"
+        />
+        <div class="preview-info">
+          <div class="preview-title-row">
+            <strong>{{ preview.manifest.name }}</strong>
+            <span class="version-pill">v{{ preview.manifest.version }}</span>
+            <span class="id-pill">{{ preview.manifest.id }}</span>
+          </div>
+          <p class="preview-desc">{{ preview.manifest.description }}</p>
+          <div class="preview-meta">
+            <span>共 {{ preview.manifest.files.length }} 个静态资源文件</span>
+            <span v-if="preview.manifest.permissions?.length">
+              · 权限：{{ preview.manifest.permissions.join(', ') }}
+            </span>
+          </div>
+        </div>
+        <button
+          id="btn-confirm-preview-install"
+          type="button"
+          class="btn btn-primary"
+          :disabled="Boolean(installingKey)"
+          @click="handleInstallFromUrl(preview.manifestUrl, 'manual')"
+        >
+          {{
+            installedMap.has(preview.manifest.id)
+              ? installedMap.get(preview.manifest.id)?.manifest.version === preview.manifest.version
+                ? '重新缓存'
+                : '更新应用'
+              : '立即安装'
+          }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Store Registries -->
+    <div class="surface-card panel-card">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">应用商店目录</h2>
+          <p class="panel-sub">基于静态 JSON 索引的应用商店雏形，支持添加自定义商店源。</p>
+        </div>
+        <button
+          id="btn-refresh-registries"
+          type="button"
+          class="btn btn-sm"
+          @click="refreshAllRegistries"
+        >
+          刷新商店
+        </button>
+      </div>
+
+      <form class="registry-add-form" @submit.prevent="handleAddRegistry">
+        <input
+          id="input-registry-url"
+          v-model="newRegistryUrl"
+          type="url"
+          class="input"
+          placeholder="添加自定义商店索引 URL（例如 https://example.com/registry.json）"
+        />
+        <button
+          id="btn-add-registry"
+          type="submit"
+          class="btn"
+          :disabled="!newRegistryUrl.trim() || addingRegistry"
+        >
+          {{ addingRegistry ? '添加中...' : '添加源' }}
+        </button>
+      </form>
+
+      <div v-for="reg in registries" :key="reg.url" class="registry-block">
+        <div class="registry-meta-bar">
+          <div class="registry-name-wrap">
+            <strong>{{ loadedRegistries[reg.url]?.index?.name || '商店源' }}</strong>
+            <code class="registry-url">{{ reg.url }}</code>
+            <span v-if="loadedRegistries[reg.url]?.fromCache" class="badge badge-warning">
+              离线缓存索引
+            </span>
+          </div>
+          <button
+            v-if="registries.length > 1"
+            type="button"
+            class="btn btn-sm btn-ghost"
+            @click="handleRemoveRegistry(reg.url)"
+          >
+            移除源
+          </button>
+        </div>
+
+        <p v-if="loadedRegistries[reg.url]?.error" class="registry-warn">
+          {{ loadedRegistries[reg.url]?.error }}
+        </p>
+
+        <div v-if="loadedRegistries[reg.url]?.loading" class="loading-text">正在加载商店应用列表...</div>
+
+        <div v-else-if="loadedRegistries[reg.url]?.index?.apps.length" class="store-grid">
+          <article
+            v-for="entry in loadedRegistries[reg.url]?.index?.apps"
+            :key="entry.id"
+            class="store-app-card"
+            :data-store-app-id="entry.id"
+          >
+            <div class="store-app-top">
+              <AppIcon
+                :src="entry.iconUrl"
+                :name="entry.name"
+                :theme-color="entry.themeColor"
+                :size="46"
+              />
+              <div class="store-app-info">
+                <div class="store-title-row">
+                  <h3 class="store-app-title">{{ entry.name }}</h3>
+                  <span class="version-pill">v{{ entry.version }}</span>
+                </div>
+                <p class="store-app-desc">{{ entry.description }}</p>
+              </div>
+            </div>
+
+            <div class="store-app-footer">
+              <div class="tag-list">
+                <span v-for="tag in entry.tags ?? []" :key="tag" class="tag">{{ tag }}</span>
+              </div>
+
+              <div class="store-app-cta">
+                <template v-if="getEntryState(entry) === 'installed'">
+                  <button
+                    :id="`btn-store-open-${entry.id}`"
+                    type="button"
+                    class="btn btn-sm"
+                    @click="openInstalledEntry(entry)"
+                  >
+                    打开
+                  </button>
+                </template>
+                <template v-else>
+                  <button
+                    :id="`btn-store-install-${entry.id}`"
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    :disabled="Boolean(installingKey)"
+                    @click="handleInstallFromUrl(entry.manifestUrl, `store:${entry.id}`)"
+                  >
+                    {{
+                      installingKey === `store:${entry.id}`
+                        ? '缓存中...'
+                        : getEntryState(entry) === 'update'
+                          ? '更新'
+                          : '安装'
+                    }}
+                  </button>
+                </template>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.store-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-title {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.panel-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.panel-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.url-form,
+.registry-add-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.url-input,
+.registry-add-form .input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.example-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chip-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chip-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.error-banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 150ms ease;
+}
+
+.preview-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.preview-info {
+  flex: 1;
+  min-width: 200px;
+}
+
+.preview-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.version-pill,
+.id-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.preview-desc {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.preview-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.registry-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.registry-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.registry-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.registry-url {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.registry-warn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.loading-text {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 8px 0;
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.store-app-card {
+  padding: 15px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.store-app-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.store-app-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.store-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.store-app-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.store-app-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.store-app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tag-list {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+</style>

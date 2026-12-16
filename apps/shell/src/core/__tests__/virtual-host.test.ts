@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+import type { InstalledAppRecord } from '@mortix/sdk'
+import {
+  buildAppWebManifest,
+  injectPwaHeadTags,
+  parseAppRoute,
+  renderUninstalledPage,
+} from '../../sw/virtual-host.js'
+
+const sampleRecord: InstalledAppRecord = {
+  id: 'quick-notes',
+  sourceUrl: 'http://localhost:4174/apps/quick-notes/mortix-manifest.json',
+  installedAt: 1000,
+  updatedAt: 2000,
+  totalBytes: 42000,
+  manifest: {
+    schemaVersion: 1,
+    id: 'quick-notes',
+    name: '轻笔记',
+    shortName: '轻笔记',
+    version: '0.1.0',
+    description: '离线本地笔记',
+    themeColor: '#d97706',
+    backgroundColor: '#fffdf8',
+    entry: 'index.html',
+    icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    files: ['index.html', 'icons/icon-192.png'],
+  },
+  generatedIcons: {
+    icon512: '_mortix_icon_512.png',
+  },
+}
+
+describe('SW virtual-host helpers', () => {
+  it('parses /p/<appId> routes with and without trailing slashes', () => {
+    expect(parseAppRoute('/p/quick-notes')).toEqual({
+      appId: 'quick-notes',
+      hasTrailingSlash: false,
+      relPath: '',
+    })
+    expect(parseAppRoute('/p/quick-notes/')).toEqual({
+      appId: 'quick-notes',
+      hasTrailingSlash: true,
+      relPath: '',
+    })
+    expect(parseAppRoute('/p/quick-notes/assets/main.js')).toEqual({
+      appId: 'quick-notes',
+      hasTrailingSlash: true,
+      relPath: 'assets/main.js',
+    })
+    expect(parseAppRoute('/shell/')).toBeNull()
+  })
+
+  it('builds isolated web app manifest with disjoint /p/<id>/ scope and fallback 512 PNG', () => {
+    const webManifest = buildAppWebManifest(sampleRecord)
+    expect(webManifest.id).toBe('/p/quick-notes/')
+    expect(webManifest.start_url).toBe('/p/quick-notes/')
+    expect(webManifest.scope).toBe('/p/quick-notes/')
+    expect(webManifest.display).toBe('standalone')
+    expect(webManifest.icons).toEqual([
+      {
+        src: '/p/quick-notes/icons/icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: undefined,
+      },
+      {
+        src: '/p/quick-notes/_mortix_icon_512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+    ])
+  })
+
+  it('injects manifest, apple-touch-icon, base href, and PWA helper cleanly without duplicates', () => {
+    const rawHtml = `<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="manifest" href="/old-manifest.json" />
+    <title>Notes</title>
+  </head>
+  <body><div id="app"></div></body>
+</html>`
+
+    const patched = injectPwaHeadTags(rawHtml, sampleRecord)
+    expect(patched).not.toContain('/old-manifest.json')
+    expect(patched).toContain('<base href="/p/quick-notes/">')
+    expect(patched).toContain('<link rel="manifest" href="/p/quick-notes/manifest.webmanifest">')
+    expect(patched).toContain('<link rel="apple-touch-icon" href="/p/quick-notes/icons/icon-192.png">')
+    expect(patched).toContain('<script src="/p/quick-notes/_mortix_pwa_helper.js" defer></script>')
+  })
+
+  it('escapes appId safely in uninstalled page', () => {
+    const html = renderUninstalledPage('bad<script>alert(1)</script>')
+    expect(html).toContain('应用未安装或已卸载')
+    expect(html).not.toContain('<script>alert(1)</script>')
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+  })
+})

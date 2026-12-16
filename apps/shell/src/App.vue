@@ -1,0 +1,217 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import type { InstalledAppRecord, ThemeMode } from '@mortix/sdk'
+import {
+  ensureDefaultRegistry,
+  listInstalledApps,
+  listRegistries,
+  type RegistryRecord,
+} from './core/db.js'
+import { createHostBridge } from './core/host-bridge.js'
+import { checkAppUpdate, installOrUpdateApp, uninstallApp } from './core/installer.js'
+import { initPwa } from './core/pwa.js'
+import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
+import { pushToast } from './core/toasts.js'
+import AppLauncher from './components/AppLauncher.vue'
+import AppViewport from './components/AppViewport.vue'
+import InstallGuideModal from './components/InstallGuideModal.vue'
+import StoreView from './components/StoreView.vue'
+import ToastStack from './components/ToastStack.vue'
+import TopBar, { type ShellTab } from './components/TopBar.vue'
+import UninstallModal from './components/UninstallModal.vue'
+
+const activeTab = ref<ShellTab>('launcher')
+const installedApps = ref<InstalledAppRecord[]>([])
+const registries = ref<RegistryRecord[]>([])
+const activeApp = ref<InstalledAppRecord | null>(null)
+
+const installGuideApp = ref<InstalledAppRecord | null>(null)
+const uninstallTarget = ref<InstalledAppRecord | null>(null)
+const uninstalling = ref(false)
+const checkingAppId = ref<string | null>(null)
+
+const hostBridge = createHostBridge({
+  onToast: (message, variant) => pushToast(message, variant),
+  getTheme: () => resolvedTheme.value,
+})
+
+async function reloadApps() {
+  installedApps.value = await listInstalledApps()
+  if (activeApp.value) {
+    const refreshed = installedApps.value.find((a) => a.id === activeApp.value?.id) ?? null
+    activeApp.value = refreshed
+  }
+}
+
+async function reloadRegistries() {
+  registries.value = await listRegistries()
+}
+
+function syncUrlWithApp(appId: string | null) {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  if (appId) {
+    url.searchParams.set('app', appId)
+  } else {
+    url.searchParams.delete('app')
+  }
+  window.history.replaceState({}, '', url.toString())
+}
+
+async function openApp(app: InstalledAppRecord) {
+  if ('serviceWorker' in navigator) {
+    try {
+      await navigator.serviceWorker.ready
+    } catch {
+      // continue
+    }
+  }
+  activeApp.value = app
+  syncUrlWithApp(app.id)
+}
+
+function closeActiveApp() {
+  hostBridge.attach(null, null)
+  activeApp.value = null
+  syncUrlWithApp(null)
+}
+
+function handleIframeReady(iframe: HTMLIFrameElement | null) {
+  hostBridge.attach(iframe, activeApp.value)
+}
+
+async function handleAppInstalled(record: InstalledAppRecord) {
+  await reloadApps()
+  activeTab.value = 'launcher'
+  void record
+}
+
+async function handleCheckUpdate(app: InstalledAppRecord) {
+  if (checkingAppId.value) return
+  checkingAppId.value = app.id
+  try {
+    const result = await checkAppUpdate(app)
+    if (!result.hasUpdate) {
+      pushToast(`「${app.manifest.name}」已是最新版本 (v${app.manifest.version})`, 'info')
+      return
+    }
+    const updated = await installOrUpdateApp(result.manifestUrl)
+    await reloadApps()
+    pushToast(
+      `「${updated.manifest.name}」已更新到 v${updated.manifest.version}`,
+      'success',
+    )
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '检查更新失败', 'error')
+  } finally {
+    checkingAppId.value = null
+  }
+}
+
+async function confirmUninstall(clearData: boolean) {
+  const target = uninstallTarget.value
+  if (!target || uninstalling.value) return
+  uninstalling.value = true
+  try {
+    if (activeApp.value?.id === target.id) {
+      closeActiveApp()
+    }
+    await uninstallApp(target.id, { clearData })
+    await reloadApps()
+    pushToast(
+      `已卸载「${target.manifest.name}」${clearData ? '并清除本地数据' : ''}`,
+      'success',
+    )
+    uninstallTarget.value = null
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '卸载失败', 'error')
+  } finally {
+    uninstalling.value = false
+  }
+}
+
+function handleChangeTheme(mode: ThemeMode) {
+  void setThemeMode(mode)
+}
+
+onMounted(async () => {
+  await initTheme((theme) => hostBridge.notifyThemeChange(theme))
+  await initPwa()
+  registries.value = await ensureDefaultRegistry()
+  await reloadApps()
+
+  const requestedAppId = new URLSearchParams(window.location.search).get('app')
+  if (requestedAppId) {
+    const found = installedApps.value.find((a) => a.id === requestedAppId)
+    if (found) {
+      await openApp(found)
+    } else {
+      syncUrlWithApp(null)
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  hostBridge.destroy()
+})
+</script>
+
+<template>
+  <AppViewport
+    v-if="activeApp"
+    :app="activeApp"
+    :all-apps="installedApps"
+    @back="closeActiveApp"
+    @switch-app="openApp"
+    @install-desktop="installGuideApp = $event"
+    @uninstall="uninstallTarget = $event"
+    @iframe-ready="handleIframeReady"
+  />
+
+  <div v-else class="shell-layout">
+    <TopBar
+      v-model:active-tab="activeTab"
+      :installed-count="installedApps.length"
+      :theme-mode="themeMode"
+      @change-theme="handleChangeTheme"
+    />
+
+    <main class="shell-main">
+      <AppLauncher
+        v-if="activeTab === 'launcher'"
+        :apps="installedApps"
+        :checking-app-id="checkingAppId"
+        @open="openApp"
+        @install-desktop="installGuideApp = $event"
+        @check-update="handleCheckUpdate"
+        @uninstall="uninstallTarget = $event"
+        @go-store="activeTab = 'store'"
+      />
+
+      <StoreView
+        v-else
+        :installed-apps="installedApps"
+        :registries="registries"
+        @installed="handleAppInstalled"
+        @open="openApp"
+        @registries-changed="reloadRegistries"
+      />
+    </main>
+  </div>
+
+  <InstallGuideModal
+    v-if="installGuideApp"
+    :app="installGuideApp"
+    @close="installGuideApp = null"
+  />
+
+  <UninstallModal
+    v-if="uninstallTarget"
+    :app="uninstallTarget"
+    :busy="uninstalling"
+    @cancel="uninstallTarget = null"
+    @confirm="confirmUninstall"
+  />
+
+  <ToastStack />
+</template>

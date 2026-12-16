@@ -1,0 +1,356 @@
+import { escapeHtml, MORTIX_APP_ROUTE_PREFIX } from '@mortix/sdk'
+import type { InstalledAppRecord, MortixAppIcon } from '@mortix/sdk'
+
+export interface ParsedAppRoute {
+  appId: string
+  hasTrailingSlash: boolean
+  relPath: string
+}
+
+const APP_ROUTE_RE = /^\/p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/
+
+export function parseAppRoute(pathname: string): ParsedAppRoute | null {
+  const match = pathname.match(APP_ROUTE_RE)
+  if (!match?.[1]) return null
+  const appId = match[1]
+  const rest = match[2]
+  if (rest === undefined) {
+    return { appId, hasTrailingSlash: false, relPath: '' }
+  }
+  return {
+    appId,
+    hasTrailingSlash: true,
+    relPath: rest.length > 1 ? rest.slice(1) : '',
+  }
+}
+
+export function resolveAppAssetUrl(appId: string, relPath: string): string {
+  return `${MORTIX_APP_ROUTE_PREFIX}${appId}/${relPath}`
+}
+
+export function pickPrimaryIcons(record: InstalledAppRecord): {
+  anyIcon: string
+  png192: string
+  png512: string
+  manifestIcons: MortixAppIcon[]
+} {
+  const { id, manifest, generatedIcons } = record
+  const resolved: MortixAppIcon[] = manifest.icons.map((icon) => ({
+    src: resolveAppAssetUrl(id, icon.src),
+    sizes: icon.sizes,
+    type: icon.type,
+    purpose: icon.purpose,
+  }))
+
+  const has192Png = manifest.icons.some(
+    (i) => (i.type === 'image/png' || i.src.toLowerCase().endsWith('.png')) && i.sizes.includes('192'),
+  )
+  const has512Png = manifest.icons.some(
+    (i) => (i.type === 'image/png' || i.src.toLowerCase().endsWith('.png')) && i.sizes.includes('512'),
+  )
+
+  if (!has192Png && generatedIcons?.icon192) {
+    resolved.push({
+      src: resolveAppAssetUrl(id, generatedIcons.icon192),
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    })
+  }
+  if (!has512Png && generatedIcons?.icon512) {
+    resolved.push({
+      src: resolveAppAssetUrl(id, generatedIcons.icon512),
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    })
+  }
+
+  const png192 =
+    resolved.find((i) => i.sizes.includes('192') && i.src.toLowerCase().endsWith('.png'))?.src ??
+    resolved.find((i) => i.src.toLowerCase().endsWith('.png'))?.src ??
+    resolved[0]?.src ??
+    '/icons/icon-192.png'
+
+  const png512 =
+    resolved.find((i) => i.sizes.includes('512') && i.src.toLowerCase().endsWith('.png'))?.src ??
+    png192
+
+  return {
+    anyIcon: resolved[0]?.src ?? png192,
+    png192,
+    png512,
+    manifestIcons: resolved,
+  }
+}
+
+export interface WebAppManifestJson {
+  id: string
+  name: string
+  short_name: string
+  description: string
+  start_url: string
+  scope: string
+  display: 'standalone'
+  theme_color: string
+  background_color: string
+  icons: MortixAppIcon[]
+}
+
+export function buildAppWebManifest(record: InstalledAppRecord): WebAppManifestJson {
+  const scope = `${MORTIX_APP_ROUTE_PREFIX}${record.id}/`
+  const { manifestIcons } = pickPrimaryIcons(record)
+  return {
+    id: scope,
+    name: record.manifest.name,
+    short_name: record.manifest.shortName || record.manifest.name,
+    description: record.manifest.description,
+    start_url: scope,
+    scope,
+    display: 'standalone',
+    theme_color: record.manifest.themeColor || '#18181b',
+    background_color: record.manifest.backgroundColor || '#ffffff',
+    icons: manifestIcons,
+  }
+}
+
+export function injectPwaHeadTags(html: string, record: InstalledAppRecord): string {
+  const { id, manifest } = record
+  const scope = `${MORTIX_APP_ROUTE_PREFIX}${id}/`
+  const { anyIcon, png192 } = pickPrimaryIcons(record)
+  const shortTitle = escapeHtml(manifest.shortName || manifest.name)
+  const themeColor = escapeHtml(manifest.themeColor || '#18181b')
+
+  // Remove any pre-existing manifest or base tag from the remote bundle to avoid duplicates
+  let cleaned = html
+    .replace(/<link\b[^>]*\brel=["']?manifest["']?[^>]*>/gi, '')
+    .replace(/<base\b[^>]*>/gi, '')
+
+  const injection = [
+    `<base href="${escapeHtml(scope)}">`,
+    `<link rel="manifest" href="${escapeHtml(scope)}manifest.webmanifest">`,
+    `<link rel="icon" href="${escapeHtml(anyIcon)}">`,
+    `<link rel="apple-touch-icon" href="${escapeHtml(png192)}">`,
+    `<meta name="apple-mobile-web-app-capable" content="yes">`,
+    `<meta name="mobile-web-app-capable" content="yes">`,
+    `<meta name="apple-mobile-web-app-title" content="${shortTitle}">`,
+    `<meta name="theme-color" content="${themeColor}">`,
+    `<script src="${escapeHtml(scope)}_mortix_pwa_helper.js" defer></script>`,
+  ].join('\n    ')
+
+  if (/<\/head>/i.test(cleaned)) {
+    return cleaned.replace(/<\/head>/i, `    ${injection}\n  </head>`)
+  }
+  if (/<head[^>]*>/i.test(cleaned)) {
+    return cleaned.replace(/<head[^>]*>/i, (m) => `${m}\n    ${injection}`)
+  }
+  if (/<body[^>]*>/i.test(cleaned)) {
+    return cleaned.replace(/<body[^>]*>/i, (m) => `<head>\n    ${injection}\n  </head>\n  ${m}`)
+  }
+  return `${injection}\n${cleaned}`
+}
+
+export function buildPwaHelperScript(record: InstalledAppRecord): string {
+  const appNameJson = JSON.stringify(record.manifest.name)
+  const scopeJson = JSON.stringify(`${MORTIX_APP_ROUTE_PREFIX}${record.id}/`)
+  return `(function () {
+  if (window.self !== window.top) return;
+  var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (isStandalone) return;
+
+  var appName = ${appNameJson};
+  var scopeKey = 'mortix:dismiss-helper:' + ${scopeJson};
+  if (window.sessionStorage && sessionStorage.getItem(scopeKey) === '1') return;
+
+  var ua = navigator.userAgent || '';
+  var isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var deferredPrompt = null;
+  var host = null;
+  var shadow = null;
+
+  function ensureHost() {
+    if (host) return;
+    host = document.createElement('div');
+    host.id = 'mortix-pwa-helper-host';
+    shadow = host.attachShadow({ mode: 'open' });
+    document.body.appendChild(host);
+  }
+
+  function render() {
+    if (!document.body) return;
+    ensureHost();
+    var canInstall = !!deferredPrompt;
+    var hint = '';
+    if (canInstall) {
+      hint = '可离线安装到桌面独立运行';
+    } else if (isIos) {
+      hint = 'iOS Safari：点击底部分享 →「添加到主屏幕」';
+    } else {
+      hint = '由 Mortix 离线托管';
+    }
+
+    shadow.innerHTML =
+      '<style>' +
+      ':host { all: initial; }' +
+      '.bar { position: fixed; right: 16px; bottom: 16px; z-index: 2147483645; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 12px; border-radius: 12px; background: rgba(24, 24, 27, 0.94); color: #fafafa; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.24); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.12); }' +
+      '.meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }' +
+      '.title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
+      '.sub { font-size: 11px; color: #d4d4d8; }' +
+      '.actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }' +
+      'button, a { font: inherit; cursor: pointer; border-radius: 8px; text-decoration: none; white-space: nowrap; }' +
+      '.install { background: #3b82f6; color: #fff; border: none; padding: 6px 10px; font-weight: 600; font-size: 12px; }' +
+      '.install:hover { background: #2563eb; }' +
+      '.shell { background: rgba(255,255,255,0.12); color: #fafafa; border: none; padding: 6px 9px; font-size: 12px; }' +
+      '.shell:hover { background: rgba(255,255,255,0.2); }' +
+      '.close { background: transparent; color: #a1a1aa; border: none; padding: 4px 6px; font-size: 14px; line-height: 1; }' +
+      '.close:hover { color: #fff; }' +
+      '</style>' +
+      '<div class="bar" role="region" aria-label="Mortix PWA 安装助手">' +
+      '  <div class="meta">' +
+      '    <div class="title">' + appName.replace(/[<>&]/g, '') + '</div>' +
+      '    <div class="sub">' + hint + '</div>' +
+      '  </div>' +
+      '  <div class="actions">' +
+      (canInstall ? '<button type="button" class="install" id="m-install">安装到桌面</button>' : '') +
+      '    <a class="shell" href="/shell/">返回 Mortix</a>' +
+      '    <button type="button" class="close" id="m-close" aria-label="关闭">×</button>' +
+      '  </div>' +
+      '</div>';
+
+    var installBtn = shadow.getElementById('m-install');
+    if (installBtn) {
+      installBtn.addEventListener('click', function () {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.finally(function () {
+          deferredPrompt = null;
+          render();
+        });
+      });
+    }
+    var closeBtn = shadow.getElementById('m-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        if (window.sessionStorage) sessionStorage.setItem(scopeKey, '1');
+        if (host) host.remove();
+      });
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    render();
+  });
+
+  window.addEventListener('appinstalled', function () {
+    deferredPrompt = null;
+    if (host) host.remove();
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', render);
+  } else {
+    render();
+  }
+})();
+`
+}
+
+export function renderUninstalledPage(appId: string): string {
+  const safeId = escapeHtml(appId)
+  return `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>应用未安装或已卸载 - Mortix</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f7f7f5;
+        color: #18181b;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #e5e5e0;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #f4f4f2;
+        color: #52525b;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #52525b;
+      }
+      code {
+        background: #f4f4f2;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #18181b;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: #18181b;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .btn:hover {
+        background: #27272a;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111214; color: #f4f4f5; }
+        .card { background: #1a1c20; border-color: #2a2d34; }
+        .badge { background: #262930; color: #a1a1aa; }
+        p { color: #a1a1aa; }
+        code { background: #262930; color: #f4f4f5; }
+        .btn { background: #3b82f6; color: #ffffff; }
+        .btn:hover { background: #2563eb; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">Mortix 离线容器</div>
+      <h1>应用未安装或已卸载</h1>
+      <p>
+        本地存储中找不到应用 <code>${safeId}</code> 的缓存包。它可能尚未安装，或已被你从 Mortix 中卸载；你可以安全地删除此桌面快捷方式。
+      </p>
+      <a class="btn" href="/shell/">返回 Mortix 应用中心</a>
+    </main>
+  </body>
+</html>
+`
+}

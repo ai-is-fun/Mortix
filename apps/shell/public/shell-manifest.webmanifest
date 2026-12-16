@@ -1,0 +1,31 @@
+{
+  "id": "/shell/",
+  "name": "Mortix",
+  "short_name": "Mortix",
+  "description": "轻量纯前端 Web-App 插件容器与离线应用启动器",
+  "start_url": "/shell/",
+  "scope": "/shell/",
+  "display": "standalone",
+  "theme_color": "#18181b",
+  "background_color": "#f7f7f5",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
