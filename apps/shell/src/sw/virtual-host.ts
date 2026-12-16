@@ -265,7 +265,11 @@ export function renderUninstalledPage(appId: string): string {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>应用未安装或已卸载 - Mortix</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         min-height: 100vh;
