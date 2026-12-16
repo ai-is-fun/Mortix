@@ -1,0 +1,17 @@
+{
+  "name": "mortix-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/example-notes --filter @mortix/example-pomodoro build && node examples/registry/scripts/build-demo-store.mjs && pnpm --filter @mortix/shell build",
+    "dev": "node scripts/run-dev.mjs",
+    "preview:all": "node scripts/run-preview.mjs",
+    "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell typecheck",
+    "test": "pnpm --filter @mortix/sdk --filter @mortix/shell test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
