@@ -1,0 +1,139 @@
+name: Build Agent Skills
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+      - "skills-*"
+      - "!skills-latest"
+    paths:
+      - "skills/**"
+      - "scripts/pack-skill.mjs"
+      - ".github/workflows/build-skills.yml"
+  pull_request:
+    paths:
+      - "skills/**"
+      - "scripts/pack-skill.mjs"
+      - ".github/workflows/build-skills.yml"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Update skills-latest GitHub Release with packaged ZIPs"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Validate & Pack WorkBuddy ZIPs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax-check skill scripts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          node --check scripts/pack-skill.mjs
+          for f in skills/*/scripts/*.mjs; do
+            node --check "$f"
+          done
+
+      - name: Package WorkBuddy skill ZIPs
+        run: node scripts/pack-skill.mjs
+
+      - name: Verify ZIP integrity and root SKILL.md layout
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/skills/*.zip)
+          test ${#zips[@]} -gt 0
+          for z in "${zips[@]}"; do
+            echo "=== Verifying $z ==="
+            unzip -t "$z"
+            unzip -Z1 "$z" | grep -qx 'SKILL.md'
+            unzip -l "$z"
+          done
+
+      - name: Upload WorkBuddy skill ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mortix-workbuddy-skills
+          path: dist/skills/*.zip
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    name: Publish Skill ZIPs to GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: >-
+      (github.event_name == 'push' &&
+        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    steps:
+      - name: Download packaged skill ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          name: mortix-workbuddy-skills
+          path: dist/skills
+
+      - name: Upload ZIPs to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/skills/*.zip)
+          test ${#zips[@]} -gt 0
+
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "${zips[@]}" --clobber
+            else
+              gh release create "$TAG" "${zips[@]}" --generate-notes
+            fi
+          else
+            TAG="skills-latest"
+            NOTES=$(printf '%s\n' \
+              "Auto-built WorkBuddy-compatible Agent Skill archives from commit \`${GITHUB_SHA}\`." \
+              "" \
+              "### WorkBuddy 上传安装" \
+              "1. 下载下方附件中的 \`create-mortix-app.zip\`（\`SKILL.md\` 已直接位于压缩包根目录）。" \
+              "2. 打开 WorkBuddy → **专家·技能·连接器 → 技能 → 添加技能 → 上传技能**，拖入该 \`.zip\` 文件即可。" \
+              "" \
+              "### CLI 一键安装（Claude Code / Cursor / Codex / CodeBuddy 等）" \
+              "\`\`\`bash" \
+              "npx skills add ${GITHUB_REPOSITORY} --skill create-mortix-app" \
+              "\`\`\`")
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "${zips[@]}" --clobber
+              gh release edit "$TAG" --title "Mortix Agent Skills (Latest)" --notes "$NOTES"
+            else
+              gh release create "$TAG" "${zips[@]}" \
+                --target "${GITHUB_SHA}" \
+                --latest=false \
+                --title "Mortix Agent Skills (Latest)" \
+                --notes "$NOTES"
+            fi
+          fi

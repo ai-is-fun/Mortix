@@ -14,7 +14,8 @@
     "dev": "node scripts/run-dev.mjs",
     "preview:all": "node scripts/run-preview.mjs",
     "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell typecheck",
-    "test": "pnpm --filter @mortix/sdk --filter @mortix/shell test"
+    "test": "pnpm --filter @mortix/sdk --filter @mortix/shell test",
+    "pack:skill": "node scripts/pack-skill.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

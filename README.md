@@ -155,6 +155,22 @@ npx wrangler deploy
 
 ## 开发并发布自己的远程 Mortix 应用
 
+### 使用 AI Agent Skill 快速开发规范子应用（推荐）
+
+仓库在 [skills/create-mortix-app/](./skills/create-mortix-app/SKILL.md) 内置了标准的 Agent Skill（含零依赖客户端 SDK、Vite 清单插件、`mortix-manifest.json` 生成器与规范校验脚本），可直接分发给任意 AI Coding Agent：
+
+- **使用 `npx skills` 一键添加**（支持 Claude Code、Cursor、Codex、OpenCode、CodeBuddy 等 50+ Agent）：
+  ```bash
+  npx skills add ai-is-fun/Mortix --skill create-mortix-app
+  ```
+- **在 WorkBuddy 中添加**：直接从 [GitHub Release (`skills-latest`)](https://github.com/ai-is-fun/Mortix/releases/download/skills-latest/create-mortix-app.zip) 下载 CI 自动构建的 `create-mortix-app.zip`（或本地执行 `pnpm pack:skill` 生成 `dist/skills/create-mortix-app.zip`，`SKILL.md` 已位于压缩包根目录），在 WorkBuddy **「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」** 直接上传导入；或复制到 `~/.workbuddy/skills/create-mortix-app/`。
+
+详细说明与提问示例见 [skills/README.md](./skills/README.md)。
+
+---
+
+### 手动开发步骤（Vue 3 + Vite 示例）
+
 任何支持 CORS 的静态托管（GitHub Pages、Cloudflare Pages、Vercel、Nginx 等）都可以作为 Mortix 的远程应用源。以 **Vue 3 + Vite** 为例：
 
 1. 在项目中配置相对路径构建（`base: './'`），并接入 `@mortix/sdk/vite` 插件：
