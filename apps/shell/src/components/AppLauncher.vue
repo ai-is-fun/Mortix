@@ -122,16 +122,19 @@ const filteredApps = computed(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .search-input {
   width: 210px;
+  min-width: 0;
   height: 36px;
 }
 
 .app-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -174,7 +177,7 @@ const filteredApps = computed(() => {
   }
 
   .search-input {
-    flex: 1;
+    flex: 1 1 140px;
     width: auto;
   }
 }

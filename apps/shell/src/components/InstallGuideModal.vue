@@ -34,7 +34,7 @@ function openStandaloneWindow() {
           :theme-color="app.manifest.themeColor"
           :size="44"
         />
-        <div>
+        <div class="modal-head-text">
           <h2 id="install-guide-title" class="modal-title">安装「{{ app.manifest.name }}」到桌面</h2>
           <p class="modal-sub">独立 PWA 作用域：<code>{{ standaloneUrl }}</code></p>
         </div>
@@ -84,6 +84,11 @@ function openStandaloneWindow() {
   margin-bottom: 14px;
 }
 
+.modal-head-text {
+  min-width: 0;
+  flex: 1;
+}
+
 .modal-title {
   margin: 0 0 3px;
   font-size: 17px;
@@ -101,6 +106,8 @@ function openStandaloneWindow() {
   background: var(--bg-subtle);
   padding: 1px 5px;
   border-radius: 5px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .guide-body {
@@ -125,5 +132,13 @@ function openStandaloneWindow() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .modal-actions .btn {
+    flex: 1;
+    height: 40px;
+  }
 }
 </style>

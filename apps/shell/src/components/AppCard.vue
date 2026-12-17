@@ -88,6 +88,8 @@ const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
 
 <style scoped>
 .app-card {
+  min-width: 0;
+  max-width: 100%;
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -155,6 +157,7 @@ const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
@@ -178,5 +181,26 @@ const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
 .danger-text:hover:not(:disabled) {
   color: var(--danger);
   background: var(--danger-soft);
+}
+
+@media (max-width: 480px) {
+  .app-card {
+    padding: 15px;
+  }
+
+  .card-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .card-actions .btn {
+    width: 100%;
+    height: 36px;
+  }
+
+  .card-actions .btn-ghost {
+    border-color: var(--border);
+  }
 }
 </style>

@@ -349,16 +349,26 @@ body,
 #app {
   margin: 0;
   padding: 0;
+  width: 100%;
   min-height: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
   background: var(--p-bg);
   color: var(--p-text);
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
 }
 
+button {
+  font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .pomo-page {
+  width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  padding: 24px 16px 40px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -366,6 +376,9 @@ body,
 
 .pomo-card,
 .history-card {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: var(--p-card);
   border: 1px solid var(--p-border);
   border-radius: 18px;
@@ -376,6 +389,8 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 16px;
 }
 
@@ -383,6 +398,7 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 16px;
 }
 
@@ -391,6 +407,7 @@ body,
   height: 10px;
   border-radius: 50%;
   background: var(--p-accent);
+  flex-shrink: 0;
 }
 
 .mode-pill {
@@ -399,6 +416,8 @@ body,
   border-radius: 999px;
   background: var(--p-subtle);
   color: var(--p-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .preset-tabs {
@@ -414,12 +433,16 @@ body,
 .preset-btn {
   border: none;
   border-radius: 9px;
+  min-height: 36px;
   padding: 8px 6px;
   background: transparent;
   color: var(--p-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .preset-btn.active {
@@ -431,6 +454,7 @@ body,
 .ring-wrap {
   position: relative;
   width: 210px;
+  max-width: 100%;
   height: 210px;
   margin: 0 auto 20px;
 }
@@ -484,7 +508,8 @@ body,
   background: var(--p-subtle);
   color: var(--p-text);
   font-size: 11px;
-  padding: 2px 6px;
+  min-height: 28px;
+  padding: 4px 9px;
   cursor: pointer;
 }
 
@@ -500,6 +525,7 @@ body,
 
 .task-input {
   width: 100%;
+  min-width: 0;
   height: 38px;
   padding: 0 12px;
   margin-bottom: 14px;
@@ -547,6 +573,7 @@ body,
   font-size: 13px;
   font-weight: 550;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .btn-sec:hover {
@@ -579,6 +606,8 @@ body,
   color: var(--p-muted);
   font-size: 12px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-clear:hover {
@@ -605,6 +634,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
   padding: 9px 11px;
   border-radius: 10px;
   background: var(--p-subtle);
@@ -612,6 +642,7 @@ body,
 }
 
 .session-main {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -629,6 +660,7 @@ body,
 }
 
 .session-task {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -638,5 +670,42 @@ body,
   font-size: 12px;
   color: var(--p-muted);
   flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .task-input {
+    font-size: 16px;
+    height: 42px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pomo-page {
+    padding: calc(14px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    gap: 14px;
+  }
+
+  .pomo-card,
+  .history-card {
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .btn-main {
+    grid-column: 1 / -1;
+    height: 44px;
+    font-size: 15px;
+  }
+
+  .btn-sec {
+    height: 42px;
+    padding: 0 10px;
+  }
 }
 </style>

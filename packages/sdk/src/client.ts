@@ -119,13 +119,14 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
     container.id = 'mortix-standalone-toasts'
     Object.assign(container.style, {
       position: 'fixed',
-      right: '16px',
-      bottom: '16px',
+      right: 'max(16px, env(safe-area-inset-right, 0px))',
+      bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
       zIndex: '2147483646',
       display: 'flex',
       flexDirection: 'column',
       gap: '8px',
       maxWidth: 'min(320px, calc(100vw - 32px))',
+      boxSizing: 'border-box',
       pointerEvents: 'none',
     })
     document.body.appendChild(container)
@@ -150,6 +151,9 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
     fontSize: '13px',
     lineHeight: '1.4',
     fontFamily: 'system-ui, -apple-system, sans-serif',
+    boxSizing: 'border-box',
+    overflowWrap: 'anywhere',
+    wordBreak: 'break-word',
     boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
     opacity: '0',
     transform: 'translateY(6px)',

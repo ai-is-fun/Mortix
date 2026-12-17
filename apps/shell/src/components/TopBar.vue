@@ -114,7 +114,7 @@ function cycleTheme(current: ThemeMode) {
           class="btn btn-sm btn-primary"
           @click="handleInstallShell"
         >
-          安装 Mortix
+          安装<span class="install-brand-suffix"> Mortix</span>
         </button>
         <button
           id="btn-theme-cycle"
@@ -135,6 +135,7 @@ function cycleTheme(current: ThemeMode) {
   position: sticky;
   top: 0;
   z-index: 40;
+  padding-top: env(safe-area-inset-top, 0px);
   background: color-mix(in srgb, var(--bg-canvas) 88%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -143,7 +144,7 @@ function cycleTheme(current: ThemeMode) {
 .topbar-inner {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 10px 20px;
+  padding: 10px max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -155,24 +156,29 @@ function cycleTheme(current: ThemeMode) {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex-shrink: 1;
   cursor: pointer;
 }
 
 .brand-logo {
   border-radius: 7px;
   display: block;
+  flex-shrink: 0;
 }
 
 .brand-text {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .brand-name {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .status-pill {
@@ -185,6 +191,8 @@ function cycleTheme(current: ThemeMode) {
   font-weight: 550;
   background: var(--bg-subtle);
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-pill .dot {
@@ -249,11 +257,12 @@ function cycleTheme(current: ThemeMode) {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 680px) {
   .topbar-inner {
-    padding: 10px 14px;
+    padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
   }
 
   .nav-tabs {
@@ -265,6 +274,13 @@ function cycleTheme(current: ThemeMode) {
   .tab-btn {
     flex: 1;
     justify-content: center;
+    height: 36px;
+  }
+}
+
+@media (max-width: 420px) {
+  .install-brand-suffix {
+    display: none;
   }
 }
 </style>

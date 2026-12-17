@@ -450,6 +450,8 @@ onMounted(() => {
 }
 
 .panel-card {
+  min-width: 0;
+  max-width: 100%;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -486,7 +488,7 @@ onMounted(() => {
 .url-input,
 .registry-add-form .input {
   flex: 1;
-  min-width: 240px;
+  min-width: min(100%, 240px);
 }
 
 .example-chips {
@@ -523,6 +525,8 @@ onMounted(() => {
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .progress-box {
@@ -564,7 +568,9 @@ onMounted(() => {
 
 .preview-info {
   flex: 1;
-  min-width: 200px;
+  min-width: min(100%, 200px);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .preview-title-row {
@@ -598,6 +604,8 @@ onMounted(() => {
 }
 
 .registry-block {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -606,6 +614,8 @@ onMounted(() => {
 }
 
 .registry-meta-bar {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -614,6 +624,8 @@ onMounted(() => {
 }
 
 .registry-name-wrap {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -622,6 +634,9 @@ onMounted(() => {
 }
 
 .registry-url {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
@@ -641,11 +656,13 @@ onMounted(() => {
 
 .store-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 12px;
 }
 
 .store-app-card {
+  min-width: 0;
+  max-width: 100%;
   padding: 15px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -671,6 +688,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
   margin-bottom: 4px;
 }
 
@@ -692,6 +710,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .tag-list {
@@ -707,5 +726,27 @@ onMounted(() => {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .panel-card {
+    padding: 15px;
+  }
+
+  .url-form .input,
+  .registry-add-form .input {
+    flex: 1 1 100%;
+  }
+
+  .url-form .btn,
+  .registry-add-form .btn {
+    flex: 1;
+    height: 38px;
+  }
+
+  .preview-card .btn {
+    width: 100%;
+    height: 38px;
+  }
 }
 </style>

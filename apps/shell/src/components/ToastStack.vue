@@ -20,8 +20,8 @@ import { dismissToast, toasts } from '../core/toasts.js'
 <style scoped>
 .toast-stack {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -46,6 +46,12 @@ import { dismissToast, toasts } from '../core/toasts.js'
   cursor: pointer;
 }
 
+.toast-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .toast-dot {
   width: 8px;
   height: 8px;
@@ -64,5 +70,14 @@ import { dismissToast, toasts } from '../core/toasts.js'
 
 .toast-error .toast-dot {
   background: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .toast-stack {
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
 }
 </style>

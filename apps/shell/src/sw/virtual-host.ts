@@ -224,18 +224,24 @@ export function buildPwaHelperScript(record: InstalledAppRecord, basePath = '/')
     shadow.innerHTML =
       '<style>' +
       ':host { all: initial; }' +
-      '.bar { position: fixed; right: 16px; bottom: 16px; z-index: 2147483645; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 12px; border-radius: 12px; background: rgba(24, 24, 27, 0.94); color: #fafafa; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.24); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.12); }' +
+      '*, *::before, *::after { box-sizing: border-box; }' +
+      '.bar { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 2147483645; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 12px; border-radius: 12px; background: rgba(24, 24, 27, 0.94); color: #fafafa; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.24); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.12); }' +
       '.meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }' +
       '.title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
-      '.sub { font-size: 11px; color: #d4d4d8; }' +
+      '.sub { font-size: 11px; color: #d4d4d8; overflow-wrap: anywhere; }' +
       '.actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }' +
-      'button, a { font: inherit; cursor: pointer; border-radius: 8px; text-decoration: none; white-space: nowrap; }' +
+      'button, a { font: inherit; cursor: pointer; border-radius: 8px; text-decoration: none; white-space: nowrap; touch-action: manipulation; }' +
       '.install { background: #3b82f6; color: #fff; border: none; padding: 6px 10px; font-weight: 600; font-size: 12px; }' +
       '.install:hover { background: #2563eb; }' +
       '.shell { background: rgba(255,255,255,0.12); color: #fafafa; border: none; padding: 6px 9px; font-size: 12px; }' +
       '.shell:hover { background: rgba(255,255,255,0.2); }' +
       '.close { background: transparent; color: #a1a1aa; border: none; padding: 4px 6px; font-size: 14px; line-height: 1; }' +
       '.close:hover { color: #fff; }' +
+      '@media (max-width: 540px) {' +
+      '  .bar { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: none; flex-wrap: wrap; justify-content: space-between; gap: 8px 10px; }' +
+      '  .meta { flex: 1 1 160px; }' +
+      '  .actions { margin-left: auto; }' +
+      '}' +
       '</style>' +
       '<div class="bar" role="region" aria-label="Mortix PWA 安装助手">' +
       '  <div class="meta">' +
@@ -300,7 +306,7 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>应用未安装或已卸载 - Mortix</title>
     <link rel="icon" type="image/svg+xml" href="${faviconHref}" />
     <style>
@@ -310,10 +316,11 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
       body {
         margin: 0;
         min-height: 100vh;
+        min-height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 24px;
+        padding: calc(24px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         background: #f7f7f5;
         color: #18181b;
@@ -355,6 +362,8 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
         border-radius: 6px;
         font-size: 13px;
         color: #18181b;
+        overflow-wrap: anywhere;
+        word-break: break-all;
       }
       .btn {
         display: inline-flex;

@@ -93,5 +93,13 @@ onMounted(async () => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .modal-actions .btn {
+    flex: 1;
+    height: 40px;
+  }
 }
 </style>

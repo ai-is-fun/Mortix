@@ -3,6 +3,7 @@ import type { InstalledAppRecord } from '@mortix/sdk'
 import { getMortixBasePath } from '../base-url.js'
 import {
   buildAppWebManifest,
+  buildPwaHelperScript,
   injectPwaHeadTags,
   parseAppRoute,
   renderUninstalledPage,
@@ -113,12 +114,20 @@ describe('SW virtual-host helpers', () => {
     expect(patched).toContain('<script src="/p/quick-notes/_mortix_pwa_helper.js" defer></script>')
   })
 
-  it('escapes appId safely and respects basePath in uninstalled page', () => {
+  it('escapes appId safely and respects basePath and mobile viewport in uninstalled page', () => {
     const html = renderUninstalledPage('bad<script>alert(1)</script>', '/proxy/4173/')
     expect(html).toContain('应用未安装或已卸载')
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     expect(html).toContain('href="/proxy/4173/favicon.svg"')
     expect(html).toContain('href="/proxy/4173/shell/"')
+    expect(html).toContain('viewport-fit=cover')
+  })
+
+  it('generates mobile-friendly PWA helper bar with box-sizing, safe-area insets, and narrow viewport rules', () => {
+    const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/')
+    expect(script).toContain('box-sizing: border-box')
+    expect(script).toContain('@media (max-width: 540px)')
+    expect(script).toContain('env(safe-area-inset-bottom')
   })
 })

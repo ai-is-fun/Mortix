@@ -15,6 +15,7 @@ const mortix = createMortixApp({ appId: 'quick-notes' })
 const theme = ref<ResolvedTheme>('light')
 const notes = ref<NoteItem[]>([])
 const activeId = ref<string | null>(null)
+const mobileView = ref<'list' | 'editor'>('list')
 const searchQuery = ref('')
 const saveStatus = ref<'idle' | 'saving' | 'saved'>('idle')
 const loaded = ref(false)
@@ -64,6 +65,11 @@ function scheduleSave() {
   }, 220)
 }
 
+function selectNote(id: string) {
+  activeId.value = id
+  mobileView.value = 'editor'
+}
+
 function createNote() {
   const newNote: NoteItem = {
     id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -74,6 +80,7 @@ function createNote() {
   }
   notes.value.unshift(newNote)
   activeId.value = newNote.id
+  mobileView.value = 'editor'
   void persistNotes()
 }
 
@@ -106,6 +113,7 @@ function deleteNote(noteId: string) {
   if (activeId.value === noteId) {
     activeId.value = sortedNotes.value[0]?.id ?? null
   }
+  mobileView.value = 'list'
   void persistNotes()
   void mortix.notify(`已删除「${removed?.title || '笔记'}」`, 'info')
 }
@@ -122,6 +130,10 @@ function exportMarkdown() {
   a.click()
   URL.revokeObjectURL(url)
   void mortix.notify(`已导出 ${safeName}.md`, 'success')
+}
+
+function formatPreview(content: string): string {
+  return content.replace(/\s+/g, ' ').trim().slice(0, 60) || '空白内容'
 }
 
 function formatTime(ts: number): string {
@@ -166,6 +178,12 @@ watch(
   },
 )
 
+watch(activeNote, (note) => {
+  if (!note) {
+    mobileView.value = 'list'
+  }
+})
+
 onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer)
   unsubscribeTheme?.()
@@ -173,7 +191,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="notes-app">
+  <div :class="['notes-app', mobileView === 'editor' ? 'mobile-editor' : 'mobile-list']">
     <aside class="sidebar">
       <div class="sidebar-head">
         <div class="app-brand">
@@ -208,14 +226,14 @@ onBeforeUnmount(() => {
           type="button"
           class="note-row"
           :class="{ active: item.id === activeId }"
-          @click="activeId = item.id"
+          @click="selectNote(item.id)"
         >
           <div class="note-row-top">
             <span class="note-row-title">{{ item.title || '未命名笔记' }}</span>
             <span v-if="item.pinned" class="pin-badge">置顶</span>
           </div>
           <div class="note-row-preview">
-            {{ item.content.slice(0, 48) || '空白内容' }}
+            {{ formatPreview(item.content) }}
           </div>
           <div class="note-row-time">{{ formatTime(item.updatedAt) }}</div>
         </button>
@@ -225,7 +243,15 @@ onBeforeUnmount(() => {
     <main class="editor-pane">
       <template v-if="activeNote">
         <div class="editor-toolbar">
-          <span class="save-indicator">
+          <button
+            id="btn-mobile-back"
+            type="button"
+            class="btn-ghost mobile-back-btn"
+            @click="mobileView = 'list'"
+          >
+            ← 列表
+          </button>
+          <span class="save-indicator save-indicator-desktop">
             {{ saveStatus === 'saving' ? '正在保存...' : '已离线保存' }} · {{ charCount }} 字
           </span>
           <div class="toolbar-actions">
@@ -233,12 +259,13 @@ onBeforeUnmount(() => {
               id="btn-pin-note"
               type="button"
               class="btn-ghost"
+              :title="activeNote.pinned ? '取消置顶' : '置顶'"
               @click="togglePin(activeNote)"
             >
-              {{ activeNote.pinned ? '取消置顶' : '置顶' }}
+              {{ activeNote.pinned ? '已置顶' : '置顶' }}
             </button>
             <button id="btn-export-md" type="button" class="btn-ghost" @click="exportMarkdown">
-              导出 .md
+              导出<span class="export-ext"> .md</span>
             </button>
             <button
               id="btn-delete-note"
@@ -249,6 +276,10 @@ onBeforeUnmount(() => {
               删除
             </button>
           </div>
+        </div>
+
+        <div class="save-indicator save-indicator-mobile">
+          {{ saveStatus === 'saving' ? '正在保存...' : '已离线保存' }} · {{ charCount }} 字
         </div>
 
         <input
@@ -315,16 +346,28 @@ body,
 #app {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
   background: var(--n-bg);
   color: var(--n-text);
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
 }
 
+button {
+  font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .notes-app {
   display: grid;
-  grid-template-columns: 280px 1fr;
-  height: 100dvh;
+  grid-template-columns: 280px minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -332,7 +375,9 @@ body,
   flex-direction: column;
   background: var(--n-sidebar);
   border-right: 1px solid var(--n-border);
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar-head {
@@ -348,6 +393,11 @@ body,
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+
+.app-brand strong {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dot {
@@ -366,6 +416,8 @@ body,
   border: 1px solid var(--n-border);
   color: var(--n-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .btn-primary {
@@ -378,6 +430,7 @@ body,
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-primary:hover {
@@ -406,8 +459,12 @@ body,
 
 .note-list {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
-  padding: 4px 10px 16px;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 10px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -423,6 +480,9 @@ body,
 .note-row {
   text-align: left;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 10px 11px;
   border-radius: 10px;
   border: 1px solid transparent;
@@ -448,9 +508,13 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 
 .note-row-title {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -468,6 +532,8 @@ body,
 }
 
 .note-row-preview {
+  width: 100%;
+  min-width: 0;
   font-size: 12px;
   color: var(--n-muted);
   white-space: nowrap;
@@ -485,7 +551,8 @@ body,
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 16px 28px 24px;
+  overflow: hidden;
+  padding: 16px 28px calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 .editor-toolbar {
@@ -496,6 +563,14 @@ body,
   padding-bottom: 12px;
   border-bottom: 1px solid var(--n-border);
   flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.mobile-back-btn {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .save-indicator {
@@ -503,9 +578,18 @@ body,
   color: var(--n-muted);
 }
 
+.save-indicator-mobile {
+  display: none;
+  padding-top: 8px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
 .toolbar-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .btn-ghost {
@@ -516,6 +600,7 @@ body,
   color: var(--n-text);
   font-size: 12px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .btn-ghost:hover {
@@ -528,6 +613,9 @@ body,
 }
 
 .title-input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border: none;
   outline: none;
   background: transparent;
@@ -536,10 +624,15 @@ body,
   font-weight: 700;
   padding: 18px 0 10px;
   letter-spacing: -0.02em;
+  flex-shrink: 0;
 }
 
 .content-textarea {
   flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
   border: none;
   outline: none;
   resize: none;
@@ -562,17 +655,86 @@ body,
 
 @media (max-width: 720px) {
   .notes-app {
-    grid-template-columns: 1fr;
-    grid-template-rows: 220px 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .notes-app.mobile-list .editor-pane {
+    display: none;
+  }
+
+  .notes-app.mobile-editor .sidebar {
+    display: none;
   }
 
   .sidebar {
     border-right: none;
-    border-bottom: 1px solid var(--n-border);
+  }
+
+  .sidebar-head {
+    padding: calc(12px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+  }
+
+  .search-wrap {
+    padding: 0 max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+  }
+
+  .search-input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .note-list {
+    padding: 4px max(10px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   }
 
   .editor-pane {
-    padding: 12px 16px 20px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  }
+
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-bottom: 10px;
+  }
+
+  .mobile-back-btn {
+    display: inline-flex;
+    padding: 6px 10px;
+  }
+
+  .save-indicator-desktop {
+    display: none;
+  }
+
+  .save-indicator-mobile {
+    display: block;
+  }
+
+  .title-input {
+    font-size: 21px;
+    padding: 10px 0 8px;
+  }
+
+  .content-textarea {
+    font-size: 16px;
+    line-height: 1.7;
+  }
+}
+
+@media (max-width: 400px) {
+  .export-ext {
+    display: none;
+  }
+
+  .btn-ghost {
+    padding: 5px 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mode-badge {
+    display: none;
   }
 }
 </style>
