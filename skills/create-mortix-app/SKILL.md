@@ -1,6 +1,20 @@
 ---
 name: create-mortix-app
-description: Build, migrate, validate, and publish compliant Mortix sub-apps (offline web-app plugins). Use whenever creating a new Mortix sub-app, adapting an existing web app for Mortix, configuring mortix-manifest.json or registry.json, or integrating @mortix/sdk storage, theme sync, and notifications. 开发、迁移、校验或发布 Mortix 离线子应用插件时使用，覆盖清单规范、SDK 接入、移动端适配与静态商店部署。
+display_name: Mortix 子应用开发助手
+display_name_en: Create Mortix App
+description: Build, migrate, validate, and publish compliant Mortix sub-apps (offline web-app plugins). Use when creating a new Mortix sub-app, adapting an existing web app for Mortix, configuring mortix-manifest.json or registry.json, or integrating Mortix SDK storage, theme sync, and notifications.
+description_zh: 从零创建、迁移改造、自动校验并发布符合 Mortix 规范的纯前端离线子应用，内置零依赖 SDK、Vite 插件、图标生成与校验脚本。
+description_en: Build, migrate, validate, and publish compliant Mortix offline web-app plugins with bundled zero-dependency SDK, Vite plugin, icon generator, and validator scripts.
+examples_zh:
+  - "帮我从零创建一个 Mortix 待办清单子应用（id 为 todo-board），用 Vue 3 + Vite 实现并通过规范校验"
+  - "把这个现有的 React 小工具改造成 Mortix 离线子应用，接入本地数据存储和深浅色主题同步"
+  - "帮我检查 dist 目录下的 Mortix 子应用构建产物是否合规，并生成对应的 registry.json"
+examples_en:
+  - "Create a new Mortix offline sub-app for a habit tracker (id: habit-tracker) with Vue 3 + Vite and validate the build"
+  - "Migrate this existing web tool into a Mortix sub-app with isolated storage and light/dark theme sync"
+  - "Validate my Mortix sub-app dist build and generate a static registry.json with CORS hosting config"
+version: 0.1.0
+author: Mortix
 metadata:
   author: Mortix
   version: "0.1.0"

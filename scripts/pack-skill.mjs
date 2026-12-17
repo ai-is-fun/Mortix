@@ -10,6 +10,7 @@ const rootDir = path.resolve(__dirname, '..')
 
 const IGNORED_NAMES = new Set(['.DS_Store', 'Thumbs.db', 'node_modules'])
 const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 const CRC_TABLE = new Uint32Array(256)
 for (let i = 0; i < 256; i++) {
@@ -209,6 +210,17 @@ async function packSingleSkill(skillName, outPathOverride) {
   if (!fm.description || fm.description.length > 1024) {
     throw new Error(
       `Frontmatter "description" must be 1..1024 chars (got ${fm.description?.length ?? 0})`,
+    )
+  }
+
+  for (const field of ['display_name', 'display_name_en', 'description_zh', 'description_en', 'author']) {
+    if (!fm[field] || !fm[field].trim()) {
+      throw new Error(`Frontmatter "${field}" is required for WorkBuddy Marketplace`)
+    }
+  }
+  if (!fm.version || !SEMVER_RE.test(fm.version)) {
+    throw new Error(
+      `Frontmatter "version" must be a valid SemVer string (got "${fm.version ?? ''}")`,
     )
   }
 
