@@ -265,7 +265,7 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
 
   const relPath = url.pathname.slice(SCOPE_PATH.length)
 
-  if (relPath === 'sw.js' || relPath.startsWith('demo-store/')) return
+  if (relPath === 'sw.js' || relPath.startsWith('store/')) return
 
   if (relPath === 'p' || relPath === 'p/') {
     event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}shell/`, url.origin).toString(), 302))

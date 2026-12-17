@@ -4,7 +4,7 @@ import {
   type InstalledAppRecord,
   type MortixRegistryIndex,
 } from '@mortix/sdk'
-import { getDefaultDemoRegistryUrl } from './base-url.js'
+import { getDefaultRegistryUrl } from './base-url.js'
 
 const LEGACY_LOCALHOST_REGISTRY_URL = 'http://localhost:4174/registry.json'
 
@@ -134,24 +134,38 @@ export async function deleteRegistry(url: string): Promise<void> {
 }
 
 export async function ensureDefaultRegistry(): Promise<RegistryRecord[]> {
-  const defaultUrl = getDefaultDemoRegistryUrl()
+  const defaultUrl = getDefaultRegistryUrl()
   const existing = await listRegistries()
   if (existing.length > 0) {
-    const isLocalHost =
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-    if (
-      !isLocalHost &&
-      existing.length === 1 &&
-      existing[0]?.url === LEGACY_LOCALHOST_REGISTRY_URL
-    ) {
-      await deleteRegistry(LEGACY_LOCALHOST_REGISTRY_URL)
-      const replacement: RegistryRecord = {
-        url: defaultUrl,
-        addedAt: Date.now(),
+    let migrated = false
+    const updated: RegistryRecord[] = []
+    for (const entry of existing) {
+      const isLegacyLocal = entry.url === LEGACY_LOCALHOST_REGISTRY_URL
+      let isLegacyDemoStore = false
+      try {
+        isLegacyDemoStore = new URL(entry.url).pathname.endsWith('/demo-store/registry.json')
+      } catch {
+        // ignore invalid URL
       }
-      await saveRegistry(replacement)
-      return [replacement]
+
+      if ((isLegacyLocal || isLegacyDemoStore) && entry.url !== defaultUrl) {
+        await deleteRegistry(entry.url)
+        migrated = true
+      } else {
+        updated.push(entry)
+      }
+    }
+
+    if (migrated) {
+      if (!updated.some((r) => r.url === defaultUrl)) {
+        const replacement: RegistryRecord = {
+          url: defaultUrl,
+          addedAt: Date.now(),
+        }
+        await saveRegistry(replacement)
+        updated.unshift(replacement)
+      }
+      return updated
     }
     return existing
   }

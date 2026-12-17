@@ -8,9 +8,9 @@ import { build as esbuild } from 'esbuild'
 import { defineConfig, type Plugin } from 'vite'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
-const demoStoreDir = path.resolve(shellRoot, '../../examples/registry/dist')
+const storeDistDir = path.resolve(shellRoot, '../../examples/registry/dist')
 
-const DEMO_STORE_MIME: Record<string, string> = {
+const STORE_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
@@ -27,14 +27,14 @@ const DEMO_STORE_MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 }
 
-async function handleDemoStoreRequest(
+async function handleStoreRequest(
   req: IncomingMessage,
   res: ServerResponse,
   next: (err?: unknown) => void,
 ): Promise<void> {
   const rawUrl = req.url ?? '/'
   const [pathname] = rawUrl.split('?')
-  if (!pathname.startsWith('/demo-store/')) {
+  if (!pathname.startsWith('/store/')) {
     next()
     return
   }
@@ -56,11 +56,11 @@ async function handleDemoStoreRequest(
     return
   }
 
-  const subPath = decodeURIComponent(pathname.slice('/demo-store/'.length))
+  const subPath = decodeURIComponent(pathname.slice('/store/'.length))
   const safeSubPath = path.normalize(subPath).replace(/^(\.\.[/\\])+/, '')
-  let targetPath = path.join(demoStoreDir, safeSubPath)
+  let targetPath = path.join(storeDistDir, safeSubPath)
 
-  if (!targetPath.startsWith(demoStoreDir)) {
+  if (!targetPath.startsWith(storeDistDir)) {
     res.statusCode = 403
     res.end('Forbidden')
     return
@@ -74,7 +74,7 @@ async function handleDemoStoreRequest(
     const content = await fs.readFile(targetPath)
     const ext = path.extname(targetPath).toLowerCase()
     res.statusCode = 200
-    res.setHeader('Content-Type', DEMO_STORE_MIME[ext] || 'application/octet-stream')
+    res.setHeader('Content-Type', STORE_MIME[ext] || 'application/octet-stream')
     res.setHeader('Content-Length', String(content.byteLength))
     if (req.method === 'HEAD') {
       res.end()
@@ -94,7 +94,7 @@ async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] 
     const full = path.join(dir, entry.name)
     const rel = path.relative(baseDir, full).split(path.sep).join('/')
     if (entry.isDirectory()) {
-      if (rel === 'demo-store' || rel.startsWith('demo-store/')) {
+      if (rel === 'store' || rel.startsWith('store/')) {
         continue
       }
       await collectPrecacheFiles(full, baseDir, acc)
@@ -104,7 +104,7 @@ async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] 
         rel === '_headers' ||
         rel === '_redirects' ||
         rel === '404.html' ||
-        rel.startsWith('demo-store/') ||
+        rel.startsWith('store/') ||
         rel.endsWith('.map')
       ) {
         continue
@@ -136,8 +136,8 @@ function mortixShellSwPlugin(): Plugin {
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
 
-        if (pathname.startsWith('/demo-store/')) {
-          await handleDemoStoreRequest(req, res, next)
+        if (pathname.startsWith('/store/')) {
+          await handleStoreRequest(req, res, next)
           return
         }
 
@@ -191,8 +191,8 @@ function mortixShellSwPlugin(): Plugin {
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
 
-        if (pathname.startsWith('/demo-store/')) {
-          await handleDemoStoreRequest(req, res, next)
+        if (pathname.startsWith('/store/')) {
+          await handleStoreRequest(req, res, next)
           return
         }
 
@@ -243,16 +243,16 @@ function mortixShellSwPlugin(): Plugin {
         },
       })
 
-      // Bundle demo-store into dist/demo-store/ for single-project static deployment
-      const demoStoreDest = path.join(outDir, 'demo-store')
+      // Bundle store into dist/store/ for single-project static deployment
+      const storeDest = path.join(outDir, 'store')
       try {
-        const stat = await fs.stat(demoStoreDir)
+        const stat = await fs.stat(storeDistDir)
         if (stat.isDirectory()) {
-          await fs.rm(demoStoreDest, { recursive: true, force: true })
-          await fs.cp(demoStoreDir, demoStoreDest, { recursive: true })
+          await fs.rm(storeDest, { recursive: true, force: true })
+          await fs.cp(storeDistDir, storeDest, { recursive: true })
         }
       } catch {
-        // demo-store may not exist yet during standalone shell builds
+        // store may not exist yet during standalone shell builds
       }
     },
   }

@@ -52,8 +52,8 @@ function toOriginUrl(relPath: string): string {
 }
 
 const exampleUrlChips = computed(() => [
-  { label: '轻笔记 (示例)', url: toOriginUrl('demo-store/apps/quick-notes/') },
-  { label: '番茄专注 (示例)', url: toOriginUrl('demo-store/apps/focus-timer/') },
+  { label: '轻笔记', url: toOriginUrl('store/apps/quick-notes/') },
+  { label: '番茄专注', url: toOriginUrl('store/apps/focus-timer/') },
 ])
 
 const installedMap = computed(() => {
@@ -230,7 +230,7 @@ onMounted(() => {
       </form>
 
       <div class="example-chips">
-        <span class="chip-label">快捷填入示例地址：</span>
+        <span class="chip-label">内置应用快捷填入：</span>
         <button
           v-for="chip in exampleUrlChips"
           :key="chip.url"

@@ -10,7 +10,7 @@ import {
 
 const sampleRecord: InstalledAppRecord = {
   id: 'quick-notes',
-  sourceUrl: 'http://localhost:4173/demo-store/apps/quick-notes/mortix-manifest.json',
+  sourceUrl: 'http://localhost:4173/store/apps/quick-notes/mortix-manifest.json',
   installedAt: 1000,
   updatedAt: 2000,
   totalBytes: 42000,

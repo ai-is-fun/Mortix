@@ -19,7 +19,7 @@ export function getAppRouteBase(appId: string): string {
   return `${getMortixBasePath()}${prefix}${appId}/`
 }
 
-export function getDefaultDemoRegistryUrl(): string {
+export function getDefaultRegistryUrl(): string {
   const configured =
     typeof import.meta !== 'undefined' &&
     typeof import.meta.env !== 'undefined' &&
@@ -30,7 +30,7 @@ export function getDefaultDemoRegistryUrl(): string {
     return configured
   }
   if (typeof window === 'undefined') {
-    return 'http://localhost:4173/demo-store/registry.json'
+    return 'http://localhost:4173/store/registry.json'
   }
-  return new URL(withBase('demo-store/registry.json'), window.location.origin).toString()
+  return new URL(withBase('store/registry.json'), window.location.origin).toString()
 }

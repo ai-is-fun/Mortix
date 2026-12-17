@@ -12,7 +12,7 @@ export default defineConfig({
       shortName: '轻笔记',
       version: '0.1.0',
       description: '支持离线存储、搜索置顶与 Markdown 导出的轻量本地笔记。',
-      author: 'Mortix Examples',
+      author: 'Mortix',
       themeColor: '#d97706',
       backgroundColor: '#fffdf8',
       icons: [

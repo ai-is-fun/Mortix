@@ -49,8 +49,8 @@ async function main() {
 
   const registryIndex = {
     schemaVersion: 1,
-    name: 'Mortix 官方示例商店',
-    description: '本地 CORS 静态应用商店源，包含 Vue 3 + Vite 示例离线应用。',
+    name: 'Mortix 官方应用商店',
+    description: 'Mortix 官方维护的轻量离线 Web 应用目录。',
     updatedAt: new Date().toISOString(),
     apps: registryApps,
   }
@@ -61,7 +61,7 @@ async function main() {
     'utf8',
   )
 
-  console.log(`[Demo Store] Built ${registryApps.length} apps into ${outDir}`)
+  console.log(`[Mortix Store] Built ${registryApps.length} apps into ${outDir}`)
 }
 
 main().catch((err) => {

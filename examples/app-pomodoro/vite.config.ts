@@ -12,7 +12,7 @@ export default defineConfig({
       shortName: '番茄专注',
       version: '0.1.0',
       description: '极简离线专注计时器，提供环形倒计时、提示音与每日专注记录。',
-      author: 'Mortix Examples',
+      author: 'Mortix',
       themeColor: '#dc2626',
       backgroundColor: '#fef2f2',
       icons: [
