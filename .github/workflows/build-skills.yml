@@ -108,10 +108,10 @@ jobs:
 
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              gh release upload "$TAG" "${zips[@]}" --clobber
+            if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              gh release upload "$TAG" "${zips[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
             else
-              gh release create "$TAG" "${zips[@]}" --generate-notes
+              gh release create "$TAG" "${zips[@]}" --repo "${GITHUB_REPOSITORY}" --generate-notes
             fi
           else
             TAG="skills-latest"
@@ -126,11 +126,12 @@ jobs:
               "\`\`\`bash" \
               "npx skills add ${GITHUB_REPOSITORY} --skill create-mortix-app" \
               "\`\`\`")
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              gh release upload "$TAG" "${zips[@]}" --clobber
-              gh release edit "$TAG" --title "Mortix Agent Skills (Latest)" --notes "$NOTES"
+            if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              gh release upload "$TAG" "${zips[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+              gh release edit "$TAG" --repo "${GITHUB_REPOSITORY}" --title "Mortix Agent Skills (Latest)" --notes "$NOTES"
             else
               gh release create "$TAG" "${zips[@]}" \
+                --repo "${GITHUB_REPOSITORY}" \
                 --target "${GITHUB_SHA}" \
                 --latest=false \
                 --title "Mortix Agent Skills (Latest)" \
