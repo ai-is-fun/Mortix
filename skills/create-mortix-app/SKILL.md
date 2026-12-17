@@ -13,11 +13,11 @@ examples_en:
   - "Create a new Mortix offline sub-app for a habit tracker (id: habit-tracker) with Vue 3 + Vite and validate the build"
   - "Migrate this existing web tool into a Mortix sub-app with isolated storage and light/dark theme sync"
   - "Validate my Mortix sub-app dist build and generate a static registry.json with CORS hosting config"
-version: 0.1.0
+version: 0.2.0
 author: Mortix
 metadata:
   author: Mortix
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Mortix 子应用开发指南
@@ -46,6 +46,9 @@ metadata:
   - 使用本技能内置的零依赖资产：[assets/mortix-client.ts](assets/mortix-client.ts) 与 [assets/vite-plugin-mortix.ts](assets/vite-plugin-mortix.ts)（非 Vite 构建则用 [scripts/generate-manifest.mjs](scripts/generate-manifest.mjs)）。
 - **场景 B：Mortix Monorepo 内部示例（`examples/app-*`）**：在 Mortix 主仓库内开发官方示例应用。
   - 直接依赖 workspace 包 `@mortix/sdk` 与 `@mortix/sdk/vite`，构建后按 [references/manifest-and-registry.md](references/manifest-and-registry.md) 第 6 节接入官方演示商店脚本与根目录脚本。
+- **场景 C：改造已有 Web 应用 / PWA**：已有线上部署，需要额外产出 Mortix 子应用而不破坏原站点。
+  - 推荐**双构建共存**（原 `build` 保持不动，新增 `vite build --mode mortix` 输出到 `dist/`），用构建期 alias 替换存储/主题/SW 模块，不写运行时分支。
+  - 完整改造模式（双模式 Vite 配置、同步 API 桥接异步存储、启动水合、Tailwind 暗色覆盖、联网应用默认 API 地址、CI Release 发布）见 [references/migration-playbook.md](references/migration-playbook.md)，可直接复用 [assets/vite-config-mortix.example.ts](assets/vite-config-mortix.example.ts)。
 
 ---
 
@@ -62,9 +65,9 @@ metadata:
 ### 第 2 步：配置构建与相对路径
 
 **Vite 项目**：
-1. 在 `vite.config.ts` 中强制设置 **`base: './'`**（严禁使用默认 `'/'`）。
+1. 在 `vite.config.ts` 中强制设置 **`base: './'`**（严禁使用默认 `'/'`）。已有项目的推荐做法是新增 `--mode mortix` 双构建（普通构建保持原 `base` 与输出目录，Mortix 构建输出到独立 `dist/`），模板见 [assets/vite-config-mortix.example.ts](assets/vite-config-mortix.example.ts)。
 2. 复制 [assets/vite-plugin-mortix.ts](assets/vite-plugin-mortix.ts) 到项目（或 Monorepo 中从 `@mortix/sdk/vite` 导入 `mortixAppPlugin`），并配置 `mortixAppPlugin({ id, name, shortName, version, description, themeColor, backgroundColor, icons, permissions: ['storage', 'notify'] })`。
-3. 推荐通过 `define: { __APP_VERSION__: JSON.stringify(pkg.version) }` 注入版本号供界面徽标显示（并在 `src/env.d.ts` 声明 `declare const __APP_VERSION__: string`）。
+3. 推荐通过 `define: { __APP_VERSION__: JSON.stringify(pkg.version) }` 注入版本号供界面徽标显示（并在 `src/env.d.ts` 声明 `declare const __APP_VERSION__: string`）；原 PWA 的 `<link rel="manifest">`、`<base>` 与根绝对路径 favicon 在 Mortix 构建中移除。
 4. 在 `index.html` 中加入 `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />`，**不要**保留 `<base>` 或 `<link rel="manifest">`。
 
 **非 Vite / 原生静态项目**：
@@ -91,6 +94,8 @@ const mortix = createMortixApp({ appId: 'my-tool' })
 
 完整 API 说明与原生 JS 底层 RPC/IndexedDB 协议见 [references/sdk-and-protocol.md](references/sdk-and-protocol.md)。
 
+**已有项目迁移补充**：业务代码若原本同步读写 `localStorage`，不要大面积异步化；建立统一 `@/lib/host` 适配层（网页版走 `localStorage`，Mortix 版走 `mortix.storage` 内存缓存 + 异步写穿），在 `main.js` 中于挂载前 `Promise.race([initHost(), timeout])` 预加载并接入 `startHost()` 同步主题，同时注意 `alert` 替换为 `notifyHost`。完整骨架与避坑见 [references/migration-playbook.md](references/migration-playbook.md) 第 3、4 节。
+
 ### 第 4 步：打磨界面、移动端适配与离线自包含
 
 - 编写 `:root` 与 `:root[data-theme="dark"]` 双套 CSS 变量，界面风格保持克制、对比度清晰，数字使用 `font-variant-numeric: tabular-nums`。
@@ -115,6 +120,8 @@ node <path-to-skill>/scripts/validate-subapp.mjs ./dist --strict
 - PNG 图标二进制头与实际宽高是否与声明的 `sizes` 一致；
 - CSS/JS 是否存在外链 CDN、直接篡改 `localStorage` 或非法注册 Service Worker。
 
+建议把校验脚本复制到项目内（如 `scripts/validate-mortix.mjs`）并配置 `package.json` 脚本 `"validate:mortix": "node scripts/validate-mortix.mjs dist --strict"`，方便本地与 CI 复用；迁移项目首次校验常见失败项（根绝对路径、`crossorigin`、PNG 尺寸、残留 `localStorage.setItem` 等）见 [references/migration-playbook.md](references/migration-playbook.md) 第 6 节。
+
 若是非 Vite 项目需要生成清单，先执行：
 
 ```bash
@@ -134,6 +141,7 @@ node <path-to-skill>/scripts/generate-manifest.mjs \
 1. 校验通过后，在构建目录启动带 `Access-Control-Allow-Origin: *` 的本地静态服务（见 [references/manifest-and-registry.md](references/manifest-and-registry.md) 第 5 节）。
 2. 在 Mortix 壳中安装测试，依次验证：容器内运行、深浅主题切换、新建/刷新数据持久化、独立窗口 `/p/<appId>/` 打开数据互通、断网离线刷新以及卸载清理。
 3. 将 `dist/` 部署到开启 CORS 的 HTTPS 静态托管；若维护多应用合集，同步更新 `registry.json`。
+4. 推荐用 GitHub Actions 自动测试、构建、严格校验并打包 zip，推送到 `main` 或 `v*` 标签时发布到 Release（清单在 zip 根目录）。可复制模板见 [assets/mortix-release-workflow.yml](assets/mortix-release-workflow.yml)，完整发布注意事项见 [references/migration-playbook.md](references/migration-playbook.md) 第 7 节。
 
 ---
 
@@ -159,8 +167,11 @@ node <path-to-skill>/scripts/generate-manifest.mjs \
 - 清单规范、`registry.json` 与静态 CORS 部署：[references/manifest-and-registry.md](references/manifest-and-registry.md)
 - SDK 接入与底层 RPC/IndexedDB 协议：[references/sdk-and-protocol.md](references/sdk-and-protocol.md)
 - UI 规范、移动端适配与离线自包含指南：[references/ui-and-mobile-guidelines.md](references/ui-and-mobile-guidelines.md)
+- 已有 Web 应用迁移实战手册（双构建、host 适配层、水合、暗色主题、联网应用、CI 发布）：[references/migration-playbook.md](references/migration-playbook.md)
 - 零依赖客户端 SDK 模板：[assets/mortix-client.ts](assets/mortix-client.ts)
 - 零依赖 Vite 清单构建插件：[assets/vite-plugin-mortix.ts](assets/vite-plugin-mortix.ts)
+- Vite 双模式构建配置示例：[assets/vite-config-mortix.example.ts](assets/vite-config-mortix.example.ts)
+- GitHub Actions 打包发布工作流模板：[assets/mortix-release-workflow.yml](assets/mortix-release-workflow.yml)
 - 零依赖 PNG 图标生成脚本：[scripts/generate-icons.mjs](scripts/generate-icons.mjs)
 - 通用静态清单生成脚本：[scripts/generate-manifest.mjs](scripts/generate-manifest.mjs)
 - 子应用自动化规范校验脚本：[scripts/validate-subapp.mjs](scripts/validate-subapp.mjs)

@@ -47,6 +47,32 @@ Mortix 推崇**克制、高对比度、无多余视觉噪音**的工具美学：
 }
 ```
 
+### 已有 Tailwind 项目的暗色快速适配
+
+组件里大量使用 `bg-white` / `text-gray-900` 等静态工具类时，不必逐组件补 `dark:`：在 `index.css` 中保留 `@tailwind utilities;`，在其后追加 CSS 变量与定向覆盖。`:root[data-theme="dark"] .bg-white` 的优先级高于 `.bg-white`，且顺序更靠后，能够稳定覆盖：
+
+```css
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background-color: var(--app-subtle);
+  color: var(--app-text);
+  border-color: var(--app-border);
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] .bg-gray-50 { background-color: var(--app-bg); }
+:root[data-theme="dark"] .bg-white { background-color: var(--app-surface); }
+:root[data-theme="dark"] .text-gray-900,
+:root[data-theme="dark"] .text-gray-700 { color: var(--app-text); }
+:root[data-theme="dark"] .text-gray-600,
+:root[data-theme="dark"] .text-gray-500 { color: var(--app-muted); }
+:root[data-theme="dark"] .border-gray-200,
+:root[data-theme="dark"] .border-gray-300 { border-color: var(--app-border); }
+```
+
+同时覆盖 `hover:*` / `disabled:*` 与输入框，深色下避免出现白底或亮色块。弹窗提示替换 `alert` 为 `mortix.notify`（普通网页版可回退轻量 Toast），消息不要重复应用名。更多模板见 [migration-playbook.md](migration-playbook.md)。
+
 ### 版本徽标规范
 
 参考 `app-notes` 与 `app-pomodoro`，建议在应用头部或侧栏展示轻量圆角版本徽标（如 `v0.1.0`）：

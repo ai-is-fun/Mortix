@@ -61,6 +61,41 @@ const allKeys = await mortix.storage.keys()
 await mortix.storage.clear()
 ```
 
+### 同步 API 迁移：启动水合与 host 适配层
+
+`mortix.storage` 全异步（容器内 RPC / 独立模式 IndexedDB），而很多已有应用在模块初始化 / `setup()` 里同步读 `localStorage`。推荐不要在业务代码里大面积改成 `await`，而是建立统一 `@/lib/host` 适配层：
+
+```ts
+// host.ts（网页版）：getItem/setItem 直接包 localStorage；initHost/startHost 为空实现
+// host.mortix.ts（Mortix 版）：createMortixApp({ appId }) + 内存 Map 缓存
+// 读取：挂载前 await initHost()（内部用 storage.keys() + storage.get() 灌入缓存），
+//       getItem(key) 始终同步读缓存；
+// 写入：setItem 先更新缓存，再 fire-and-forget mortix.storage.set(key, value)，
+//       并记录 dirtyKeys，防止迟到的水合结果覆盖用户刚改的值。
+```
+
+在 `main.js` / `main.ts` 中按以下顺序启动，避免白屏等待：
+
+```ts
+const HYDRATE_TIMEOUT_MS = 1500 // SDK 自身 RPC 超时 8 秒，超时后先用默认值渲染
+let timer
+await Promise.race([
+  initHost(),
+  new Promise<void>((resolve) => { timer = setTimeout(resolve, HYDRATE_TIMEOUT_MS) })
+])
+if (timer !== undefined) clearTimeout(timer)
+
+startHost() // 同步宿主主题等
+createApp(App).mount('#app')
+```
+
+注意：
+
+- 挂载前必须先水合，否则组件的 `watch(..., { immediate: true })` 可能把默认值写回并覆盖历史数据；无法避免时加 `hydrated` 门闩；
+- 写入 `mortix.storage` 的值保持可结构化克隆的纯数据（字符串/纯对象/数组），不要传 Vue/React Proxy；
+- 读写失败只 `console.warn` 降级使用默认值，不要阻塞渲染；
+- 完整可复制骨架与迁移场景见 [migration-playbook.md](migration-playbook.md) 第 3 节。
+
 ### 消息提示 (`mortix.notify`)
 
 ```ts
@@ -169,3 +204,6 @@ const info = await mortix.getInfo()
 4. **禁止注册子应用自己的 Service Worker**：子应用托管在 Mortix 根 Service Worker（scope `/`）下，自己调用 `navigator.serviceWorker.register()` 会与宿主 SW 抢占作用域并破坏离线托管与卸载机制。
 5. **iframe 沙箱权限边界**：宿主加载子应用的 `<iframe sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals">`——常规表单、文件下载（`Blob` + `a.download`）、`alert/confirm`、新标签外链都可用，但不要依赖 `document.domain` 或写入父窗口全局变量。
 6. **卸载时清理资源**：在 `onBeforeUnmount` / `useEffect` cleanup 中调用 `unsubscribeTheme()` 并清理所有 `setInterval` / `setTimeout`。
+7. **同步读取需先水合**：`mortix.storage.get` 是异步的；如果业务代码在模块顶层或组件 `setup()` 同步读配置，必须先 `await initHost()` 预加载缓存，并用超时兜底，防止宿主异常时白屏或默认值覆盖用户数据。
+8. **不要用运行时 `if (__MORTIX__)` 切换存储实现**：用 Vite `resolve.alias` 做文件级替换（`host.ts` ↔ `host.mortix.ts`），否则普通构建会混入 Mortix SDK，Mortix 构建则可能残留 `localStorage.setItem` 导致严格校验失败。
+9. **联网应用不要假设同源 API**：Mortix 缓存的是静态资源，不是后端；`fetch('/api')` 在任意静态托管源下会失效，应通过 `define` 注入 HTTPS 默认地址并允许用户配置，后端需开启 CORS。

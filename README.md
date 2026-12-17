@@ -157,7 +157,7 @@ npx wrangler deploy
 
 ### 使用 AI Agent Skill 快速开发规范子应用（推荐）
 
-仓库在 [skills/create-mortix-app/](./skills/create-mortix-app/SKILL.md) 内置了标准的 Agent Skill（含零依赖客户端 SDK、Vite 清单插件、`mortix-manifest.json` 生成器与规范校验脚本），可直接分发给任意 AI Coding Agent：
+仓库在 [skills/create-mortix-app/](./skills/create-mortix-app/SKILL.md) 内置了标准的 Agent Skill（含零依赖客户端 SDK、Vite 清单插件、已有 Web 应用迁移手册、GitHub Release 打包工作流模板、`mortix-manifest.json` 生成器与规范校验脚本），可直接分发给任意 AI Coding Agent：
 
 - **使用 `npx skills` 一键添加**（支持 Claude Code、Cursor、Codex、OpenCode、CodeBuddy 等 50+ Agent）：
   ```bash

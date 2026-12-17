@@ -6,7 +6,7 @@
 
 | 技能名称 | 路径 | 用途说明 |
 | --- | --- | --- |
-| `create-mortix-app` | `skills/create-mortix-app/` | 指导 AI Agent 从零创建、迁移改造、校验并发布符合 Mortix 规范的纯前端离线子应用（内含零依赖 SDK 副本、Vite 插件、`mortix-manifest.json` 生成器与自动校验脚本） |
+| `create-mortix-app` | `skills/create-mortix-app/` | 指导 AI Agent 从零创建、迁移改造、校验并发布符合 Mortix 规范的纯前端离线子应用（内含零依赖 SDK 副本、Vite 插件、双构建迁移手册、GitHub Release 工作流模板、`mortix-manifest.json` 生成器与自动校验脚本） |
 
 ---
 
