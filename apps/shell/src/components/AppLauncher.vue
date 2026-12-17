@@ -63,7 +63,7 @@ const filteredApps = computed(() => {
       </div>
       <h2 class="empty-title">还没有安装任何应用</h2>
       <p class="empty-desc">
-        前往「发现与安装」，你可以直接输入任意符合 Mortix 规范的远程应用 URL，或从官方应用商店一键安装离线应用。
+        前往「发现与安装」，你可以直接输入远程应用 URL 或 .zip 压缩包地址、导入本地 .zip 包，或从官方应用商店一键安装离线应用。
       </p>
       <button id="btn-empty-go-store" type="button" class="btn btn-primary" @click="emit('goStore')">
         前往发现与安装

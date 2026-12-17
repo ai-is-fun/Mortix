@@ -23,10 +23,13 @@ export interface MortixAppManifest {
   permissions?: MortixPermission[]
 }
 
+export type InstallSourceType = 'manifest' | 'zip' | 'local-zip'
+
 export interface InstalledAppRecord {
   id: string
   manifest: MortixAppManifest
   sourceUrl: string
+  sourceType?: InstallSourceType
   installedAt: number
   updatedAt: number
   totalBytes: number
@@ -45,6 +48,7 @@ export interface RegistryAppEntry {
   author?: string
   iconUrl?: string
   manifestUrl: string
+  packageUrl?: string
   tags?: string[]
   themeColor?: string
 }

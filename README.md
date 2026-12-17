@@ -2,10 +2,10 @@
 
 轻量级纯前端 **Web-App 插件容器与离线应用平台（PWA）**，基于 **Vue 3 + Vite + TypeScript** 构建。
 
-Mortix 允许用户直接通过 **远程 URL** 或 **静态 JSON 应用商店索引** 安装独立的 Web 应用，将其静态资源完整缓存到本地，并由宿主根 Service Worker 在隔离的子路径作用域下托管运行——从而同时实现：
+Mortix 允许用户直接通过 **远程 URL**（应用目录、`mortix-manifest.json` 或 `.zip` 压缩包）、**本地 `.zip` 导入** 或 **静态 JSON 应用商店索引** 安装独立的 Web 应用，将其静态资源完整缓存到本地，并由宿主根 Service Worker 在隔离的子路径作用域下托管运行——从而同时实现：
 
 - **轻量离线宿主壳（Shell PWA）**：壳本身支持离线启动与桌面安装（`/shell/`）。
-- **远程应用本地化安装**：自动拉取 `mortix-manifest.json` 及其声明的全部静态资源，离线后彻底脱离原远程服务器运行。
+- **远程 / ZIP 本地化安装**：自动拉取 `mortix-manifest.json`（或解压远程/本地 `.zip` 安装包）及其声明的全部静态资源，离线后彻底脱离原远程服务器运行。
 - **子应用独立桌面安装（PC / 手机）**：每个已安装应用拥有互不冲突的独立入口（`/p/<appId>/`）与动态合成的 `manifest.webmanifest`，可单独添加到电脑桌面或手机主屏幕。
 - **容器内 / 独立运行共享数据**：无论在 Mortix 容器内 `<iframe>` 中运行，还是从桌面独立图标启动，应用通过 `@mortix/sdk` 读写同一份按 `appId` 隔离的本地 IndexedDB 数据。
 - **彻底卸载**：一键清空该应用的 Cache Storage 静态包缓存，并可选择同步清理其本地 IndexedDB 业务数据；桌面残留的旧快捷方式打开时会显示友好的已卸载提示页。
@@ -108,7 +108,7 @@ pnpm preview:all
 
 - 打开 `http://localhost:4173/`（会自动跳转到 `/shell/`）。
 - 前往 **发现与安装**：
-  - 可以直接在文本框输入 `http://localhost:4174/apps/quick-notes/` 测试 **远程 URL 安装**；
+  - 可以直接在文本框输入 `http://localhost:4173/store/apps/quick-notes/` 或 `http://localhost:4173/store/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可点击「导入本地 .zip」或直接拖入 `.zip` 安装包；
   - 也可以在下方 **Mortix 官方示例商店** 卡片列表中一键安装 `番茄专注`。
 - 在 **轻笔记** 中新建一条笔记并置顶，确认顶部/右下角宿主提示与自动保存。
 - 点击 **安装到桌面 → 在独立窗口打开并安装**，在新窗口打开 `http://localhost:4173/p/quick-notes/`：
@@ -222,11 +222,13 @@ mortix.theme.onChange((nextTheme) => {
 })
 ```
 
-3. 执行 `vite build` 后会在 `dist/` 下自动生成 `mortix-manifest.json`。将 `dist/` 部署到开启 CORS（`Access-Control-Allow-Origin: *`）的静态地址，即可把该 URL 填入 Mortix 安装。
+3. 执行 `vite build` 后会在 `dist/` 下自动生成 `mortix-manifest.json`。你可以：
+   - 将 `dist/` 直接部署到开启 CORS（`Access-Control-Allow-Origin: *`）的静态地址，把该 URL 填入 Mortix 安装；
+   - 或将 `dist/` 打包为 `.zip`（支持 `mortix-manifest.json` 在包根目录或单层子目录，如 `dist/mortix-manifest.json`），通过带 CORS 的 `.zip` 直链安装，或在无 CORS 条件下直接本地导入 `.zip`。
 
 ### 静态应用商店索引 (`registry.json`)
 
-只需维护一个静态 JSON 文件即可接入 Mortix 的 **发现与安装 → 添加源**：
+只需维护一个静态 JSON 文件即可接入 Mortix 的 **发现与安装 → 添加源**（支持 `manifestUrl` 或 `.zip` 形式的可选 `packageUrl`）：
 
 ```json
 {
@@ -241,6 +243,7 @@ mortix.theme.onChange((nextTheme) => {
       "description": "支持离线运行的个人工具",
       "tags": ["效率"],
       "manifestUrl": "./apps/my-tool/mortix-manifest.json",
+      "packageUrl": "./apps/my-tool.zip",
       "iconUrl": "./apps/my-tool/icons/icon-192.png"
     }
   ]

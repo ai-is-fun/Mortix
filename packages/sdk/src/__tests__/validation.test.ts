@@ -4,6 +4,7 @@ import {
   guessMimeType,
   isSafeRelativePath,
   isValidAppId,
+  isZipUrl,
   normalizeManifestUrl,
   resolveRelativeUrl,
   validateAppManifest,
@@ -34,7 +35,13 @@ describe('validation utilities', () => {
     expect(isSafeRelativePath('index.html#hash')).toBe(false)
   })
 
-  it('normalizes manifest URLs', () => {
+  it('detects and normalizes manifest and zip URLs', () => {
+    expect(isZipUrl('https://example.com/apps/notes.zip')).toBe(true)
+    expect(isZipUrl('https://example.com/apps/NOTES.ZIP?v=1#hash')).toBe(true)
+    expect(isZipUrl('https://example.com/apps/notes/')).toBe(false)
+    expect(isZipUrl('ftp://example.com/apps/notes.zip')).toBe(false)
+    expect(isZipUrl('not-a-url')).toBe(false)
+
     expect(normalizeManifestUrl('https://example.com/apps/notes')).toBe(
       'https://example.com/apps/notes/mortix-manifest.json',
     )
@@ -43,6 +50,12 @@ describe('validation utilities', () => {
     )
     expect(normalizeManifestUrl('http://localhost:4174/apps/notes/custom.json#abc')).toBe(
       'http://localhost:4174/apps/notes/custom.json',
+    )
+    expect(normalizeManifestUrl('https://example.com/apps/notes.zip')).toBe(
+      'https://example.com/apps/notes.zip',
+    )
+    expect(normalizeManifestUrl('https://example.com/apps/NOTES.ZIP?v=1#abc')).toBe(
+      'https://example.com/apps/NOTES.ZIP?v=1',
     )
     expect(() => normalizeManifestUrl('ftp://example.com/app')).toThrow()
     expect(() => normalizeManifestUrl('not-a-url')).toThrow()
@@ -99,7 +112,7 @@ describe('validation utilities', () => {
     ).toThrow()
   })
 
-  it('validates registry index and resolves relative app URLs', () => {
+  it('validates registry index and resolves relative manifestUrl and packageUrl', () => {
     const registry = validateRegistryIndex(
       {
         schemaVersion: 1,
@@ -112,8 +125,23 @@ describe('validation utilities', () => {
             version: '0.1.0',
             description: 'Notes',
             manifestUrl: './apps/quick-notes/mortix-manifest.json',
+            packageUrl: './apps/quick-notes.zip#ignore',
             iconUrl: './apps/quick-notes/icons/icon-192.png',
             tags: ['效率', '笔记'],
+          },
+          {
+            id: 'zip-only',
+            name: '仅 ZIP 应用',
+            version: '0.2.0',
+            description: 'Distributed as zip only',
+            packageUrl: './apps/zip-only.zip',
+          },
+          {
+            id: 'zip-manifest-url',
+            name: 'ZIP Manifest URL',
+            version: '0.3.0',
+            description: 'Uses manifestUrl pointing to zip',
+            manifestUrl: './apps/zip-manifest.zip',
           },
         ],
       },
@@ -123,9 +151,13 @@ describe('validation utilities', () => {
     expect(registry.apps[0]?.manifestUrl).toBe(
       'http://localhost:4174/apps/quick-notes/mortix-manifest.json',
     )
+    expect(registry.apps[0]?.packageUrl).toBe('http://localhost:4174/apps/quick-notes.zip')
     expect(registry.apps[0]?.iconUrl).toBe(
       'http://localhost:4174/apps/quick-notes/icons/icon-192.png',
     )
+    expect(registry.apps[1]?.manifestUrl).toBe('http://localhost:4174/apps/zip-only.zip')
+    expect(registry.apps[1]?.packageUrl).toBe('http://localhost:4174/apps/zip-only.zip')
+    expect(registry.apps[2]?.manifestUrl).toBe('http://localhost:4174/apps/zip-manifest.zip')
   })
 
   it('guesses MIME types properly and escapes HTML safely', () => {
@@ -133,6 +165,7 @@ describe('validation utilities', () => {
       'application/javascript; charset=utf-8',
     )
     expect(guessMimeType('manifest.webmanifest')).toBe('application/manifest+json; charset=utf-8')
+    expect(guessMimeType('package.zip')).toBe('application/zip')
     expect(guessMimeType('icon.svg')).toBe('image/svg+xml')
     expect(escapeHtml('<script>"alert(\'1\')&"</script>')).toBe(
       '&lt;script&gt;&quot;alert(&#39;1&#39;)&amp;&quot;&lt;/script&gt;',

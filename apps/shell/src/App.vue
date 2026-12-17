@@ -17,6 +17,7 @@ import {
 import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
+import type { PreparedZipPackage } from './core/zip.js'
 import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
 import InstallGuideModal from './components/InstallGuideModal.vue'
@@ -31,6 +32,7 @@ interface PendingAppUpdate {
   app: InstalledAppRecord
   manifestUrl: string
   latestManifest: MortixAppManifest
+  zipPackage?: PreparedZipPackage
 }
 
 const activeTab = ref<ShellTab>('launcher')
@@ -117,6 +119,7 @@ async function handleCheckUpdate(app: InstalledAppRecord) {
       app,
       manifestUrl: result.manifestUrl,
       latestManifest: result.manifest,
+      zipPackage: result.zipPackage,
     }
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '检查更新失败', 'error')
@@ -137,9 +140,16 @@ async function confirmPendingUpdate() {
   updatingApp.value = true
   updateProgress.value = null
   try {
-    const updated = await installOrUpdateApp(target.manifestUrl, (progress) => {
-      updateProgress.value = progress
-    })
+    const updated = await installOrUpdateApp(
+      target.manifestUrl,
+      (progress) => {
+        updateProgress.value = progress
+      },
+      {
+        preloadedZip: target.zipPackage,
+        forceZip: target.app.sourceType === 'zip',
+      },
+    )
     await reloadApps()
     pendingUpdate.value = null
     pushToast(

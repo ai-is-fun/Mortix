@@ -23,6 +23,9 @@ const iconSrc = computed(() => {
 })
 
 const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
+const isLocalZip = computed(
+  () => props.app.sourceType === 'local-zip' || props.app.sourceUrl.startsWith('local-zip://'),
+)
 </script>
 
 <template>
@@ -45,7 +48,9 @@ const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
 
     <div class="card-stats">
       <span class="badge badge-success">已离线缓存</span>
-      <span class="stat-text">{{ sizeLabel }} · {{ app.manifest.files.length }} 个文件</span>
+      <span class="stat-text">
+        <template v-if="isLocalZip">本地 ZIP · </template>{{ sizeLabel }} · {{ app.manifest.files.length }} 个文件
+      </span>
     </div>
 
     <div class="card-actions">
@@ -69,7 +74,8 @@ const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
         :id="`btn-update-${app.id}`"
         type="button"
         class="btn btn-sm btn-ghost"
-        :disabled="checkingUpdate"
+        :disabled="checkingUpdate || isLocalZip"
+        :title="isLocalZip ? '本地 ZIP 导入，请重新导入新版 ZIP 更新' : undefined"
         @click="emit('checkUpdate', app)"
       >
         {{ checkingUpdate ? '检查中...' : '检查更新' }}

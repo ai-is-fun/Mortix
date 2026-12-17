@@ -30,7 +30,12 @@ const progressLabel = computed(() => {
     case 'manifest':
       return '正在校验远程清单...'
     case 'downloading':
+      if (p.currentFile === '__zip__') {
+        return '正在下载 ZIP 应用包...'
+      }
       return `正在下载资源 (${p.loaded}/${p.total})...`
+    case 'extracting':
+      return `正在解压应用包 (${p.loaded}/${p.total})...`
     case 'caching':
       return `正在写入本地缓存 (${p.loaded}/${p.total})...`
     case 'saving':

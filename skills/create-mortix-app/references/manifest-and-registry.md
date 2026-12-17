@@ -120,11 +120,16 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
 
 ---
 
-## 3. 更新机制与缓存清理
+## 3. 安装方式、更新机制与缓存清理
 
-- **URL 归一化**：用户输入 `https://example.com/my-app` 或 `https://example.com/my-app/` 时，Mortix 会自动补全为 `https://example.com/my-app/mortix-manifest.json`；也可以直接填写 `.json` 清单 URL。
-- **版本检测**：`checkAppUpdate` 会以 `cache: 'no-store'` 拉取 `sourceUrl` 并比对 `manifest.version !== installed.manifest.version`。`id` 不允许变更，否则更新会报错。
-- **原子替换**：新版本资源先全部下载并写入 `mortix-app-<appId>`，随后写入 `entry` 与元数据，最后再清理旧版本的冗余缓存键，同时 **完整保留 `mortix-app-data` 中的用户业务数据**。
+- **URL 归一化与 ZIP 识别**：
+  - 用户输入目录 URL（`https://example.com/my-app` 或 `https://example.com/my-app/`）时，Mortix 自动补全为 `.../mortix-manifest.json`；也可以直接填写 `.json` 清单 URL 或 `.zip` 压缩包 URL（`.zip` 后缀或返回 `application/zip` / ZIP 魔数的动态直链）。
+  - 同时支持在「发现与安装」直接拖入或选择本地 `.zip` 文件离线导入（无需 CORS）。
+- **`.zip` 压缩包结构规范**：
+  - 需包含合规的 `mortix-manifest.json` 及清单 `files` 声明的全部文件（自动兼容 `mortix-manifest.json` 位于根目录或单层包裹目录如 `dist/`）；
+  - 使用标准 Store (0) 或 Deflate (8) 压缩，不支持加密 ZIP、ZIP64、分卷或符号链接，且会校验路径穿越与保留虚拟文件名。
+- **版本检测**：`checkAppUpdate` 会以 `cache: 'no-store'` 拉取远程 `sourceUrl`（支持目录/JSON 清单和远程 `.zip` URL）并比对 `manifest.version !== installed.manifest.version`；`id` 不允许变更，否则更新会报错。本地导入的 `.zip` 应用不支持远程检查更新，需重新导入新版 `.zip`。
+- **原子替换**：新版本资源先全部下载或解压并写入 `mortix-app-<appId>`，随后写入 `entry` 与元数据，最后再清理旧版本的冗余缓存键，同时 **完整保留 `mortix-app-data` 中的用户业务数据**。
 - **彻底卸载**：卸载时删除 `mortix-app-<appId>` 缓存；若用户勾选清理数据，再按 `appId` 清除 `mortix-app-data` 数据。
 
 ---
@@ -148,7 +153,8 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
 | `version` | 应用 | `string` | 是 | 展示版本号 |
 | `description` | 应用 | `string` | 是 | 简介 |
 | `author` | 应用 | `string` | 否 | 作者 |
-| `manifestUrl` | 应用 | `string` | 是 | 支持相对 `registry.json` 的路径（如 `./apps/my-tool/mortix-manifest.json`）或完整 `http(s)://` URL |
+| `manifestUrl` | 应用 | `string` | 条件必填 | 支持相对 `registry.json` 的路径（如 `./apps/my-tool/mortix-manifest.json` 或 `./apps/my-tool.zip`）或完整 `http(s)://` URL；若省略则必须提供 `packageUrl` |
+| `packageUrl` | 应用 | `string` | 否 | 可选 `.zip` 安装包地址（支持相对或完整 URL）；提供时商店卡片将优先使用该地址安装 |
 | `iconUrl` | 应用 | `string` | 否 | 支持相对或完整 URL，建议提供以便在商店卡片直接渲染图标 |
 | `tags` | 应用 | `string[]` | 否 | 分类标签，如 `["效率", "工具"]` |
 | `themeColor` | 应用 | `string` | 否 | 主题色 |
@@ -172,6 +178,7 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
       "themeColor": "#2563eb",
       "tags": ["效率", "笔记"],
       "manifestUrl": "./apps/markdown-deck/mortix-manifest.json",
+      "packageUrl": "./apps/markdown-deck.zip",
       "iconUrl": "./apps/markdown-deck/icons/icon-192.png"
     }
   ]
@@ -182,7 +189,7 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
 
 ## 5. 静态托管与 CORS 配置
 
-由于 Mortix 壳运行在独立 Origin 上并通过 `fetch(..., { mode: 'cors', cache: 'no-store' })` 安装远程子应用，静态服务器 **必须** 返回：
+由于 Mortix 壳运行在独立 Origin 上并通过 `fetch(..., { mode: 'cors', cache: 'no-store' })` 安装远程子应用（目录资源与远程 `.zip` 包均需允许跨域读取），静态服务器 **必须** 返回：
 - `Access-Control-Allow-Origin: *`
 - `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`
 - 推荐为 `mortix-manifest.json` 与 `registry.json` 设置较低缓存（如 `Cache-Control: no-store` 或 `public, max-age=60`），确保更新可及时被检测到。
@@ -237,7 +244,7 @@ location / {
 
 ### GitHub Pages
 
-GitHub Pages 默认对静态资源返回 `Access-Control-Allow-Origin: *`，可直接将构建产物（含 `mortix-manifest.json`、`registry.json`、子应用资源）部署到 GitHub Pages 并在 Mortix 中通过 HTTPS 安装。
+GitHub Pages 默认对静态资源返回 `Access-Control-Allow-Origin: *`，可直接将构建产物（含 `mortix-manifest.json`、`registry.json`、`.zip` 包或子应用资源）部署到 GitHub Pages 并在 Mortix 中通过 HTTPS 安装。
 
 ### 本地 CORS 联调服务器（零依赖 Node.js）
 
@@ -247,7 +254,7 @@ GitHub Pages 默认对静态资源返回 `Access-Control-Allow-Origin: *`，可�
 node -e "
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 const root = path.resolve(process.argv[1] || 'dist'), port = Number(process.argv[2] || 4175);
-const mime = { '.html':'text/html; charset=utf-8', '.js':'application/javascript; charset=utf-8', '.mjs':'application/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.png':'image/png', '.svg':'image/svg+xml', '.webp':'image/webp', '.ico':'image/x-icon', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
+const mime = { '.html':'text/html; charset=utf-8', '.js':'application/javascript; charset=utf-8', '.mjs':'application/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.zip':'application/zip', '.png':'image/png', '.svg':'image/svg+xml', '.webp':'image/webp', '.ico':'image/x-icon', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');

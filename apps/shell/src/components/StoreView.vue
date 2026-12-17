@@ -5,7 +5,10 @@ import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
   fetchManifestPreview,
+  formatBytes,
+  installFromZipPackage,
   installOrUpdateApp,
+  previewZipFile,
   type InstallProgress,
   type ManifestPreview,
 } from '../core/installer.js'
@@ -24,11 +27,13 @@ const emit = defineEmits<{
   (e: 'registriesChanged'): void
 }>()
 
-// Remote URL direct install state
+// Remote URL & local ZIP install state
 const remoteUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref<string | null>(null)
 const preview = ref<ManifestPreview | null>(null)
+const zipFileInput = ref<HTMLInputElement | null>(null)
+const dragOverZip = ref(false)
 
 const installingKey = ref<string | null>(null)
 const progress = ref<InstallProgress | null>(null)
@@ -53,7 +58,9 @@ function toOriginUrl(relPath: string): string {
 
 const exampleUrlChips = computed(() => [
   { label: '轻笔记', url: toOriginUrl('store/apps/quick-notes/') },
+  { label: '轻笔记 (.zip)', url: toOriginUrl('store/apps/quick-notes.zip') },
   { label: '番茄专注', url: toOriginUrl('store/apps/focus-timer/') },
+  { label: '番茄专注 (.zip)', url: toOriginUrl('store/apps/focus-timer.zip') },
 ])
 
 const installedMap = computed(() => {
@@ -69,6 +76,37 @@ const progressPercent = computed(() => {
   return Math.min(100, Math.round((progress.value.loaded / progress.value.total) * 100))
 })
 
+const progressStatusText = computed(() => {
+  const p = progress.value
+  if (!p) return ''
+  switch (p.phase) {
+    case 'manifest':
+      return '正在读取应用清单...'
+    case 'downloading':
+      if (p.currentFile === '__zip__') {
+        return p.total > 0
+          ? `正在下载 ZIP 安装包 (${formatBytes(p.loaded)} / ${formatBytes(p.total)})`
+          : `正在下载 ZIP 安装包 (${formatBytes(p.loaded)})`
+      }
+      return `正在离线缓存资源 (${p.loaded}/${p.total})`
+    case 'extracting':
+      return `正在解压应用资源 (${p.loaded}/${p.total})`
+    case 'caching':
+    case 'saving':
+    case 'done':
+      return '正在写入本地存储...'
+  }
+})
+
+const progressRightLabel = computed(() => {
+  const p = progress.value
+  if (!p) return ''
+  if (p.phase === 'downloading' && p.currentFile === '__zip__' && p.total <= 0) {
+    return formatBytes(p.loaded)
+  }
+  return `${progressPercent.value}%`
+})
+
 async function handlePreview() {
   previewError.value = null
   preview.value = null
@@ -80,6 +118,78 @@ async function handlePreview() {
   } finally {
     previewLoading.value = false
   }
+}
+
+async function handleLocalZipFile(file: File) {
+  if (previewLoading.value || installingKey.value) return
+  previewError.value = null
+  preview.value = null
+  previewLoading.value = true
+  try {
+    preview.value = await previewZipFile(file)
+  } catch (err) {
+    previewError.value = err instanceof Error ? err.message : '解析本地 ZIP 文件失败'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+function triggerZipPicker() {
+  if (previewLoading.value || installingKey.value) return
+  zipFileInput.value?.click()
+}
+
+function handleZipFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) {
+    void handleLocalZipFile(file)
+  }
+}
+
+function handleZipDrop(event: DragEvent) {
+  dragOverZip.value = false
+  if (previewLoading.value || installingKey.value) return
+  const file = event.dataTransfer?.files?.[0]
+  if (file) {
+    void handleLocalZipFile(file)
+  }
+}
+
+async function handleConfirmPreviewInstall() {
+  const current = preview.value
+  if (!current || installingKey.value) return
+
+  if ((current.sourceType === 'zip' || current.sourceType === 'local-zip') && current.zipPackage) {
+    installingKey.value = 'manual'
+    progress.value = {
+      phase: 'extracting',
+      loaded: 0,
+      total: current.zipPackage.requiredFiles.length,
+    }
+    try {
+      const record = await installFromZipPackage(current.zipPackage, {
+        sourceUrl: current.manifestUrl,
+        sourceType: current.sourceType,
+        onProgress: (p) => {
+          progress.value = p
+        },
+      })
+      pushToast(`「${record.manifest.name}」已缓存到本地，支持离线运行`, 'success')
+      emit('installed', record)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '安装失败'
+      pushToast(msg, 'error', 5500)
+      previewError.value = msg
+    } finally {
+      installingKey.value = null
+      progress.value = null
+    }
+    return
+  }
+
+  await handleInstallFromUrl(current.manifestUrl, 'manual')
 }
 
 async function handleInstallFromUrl(targetUrl: string, key: string) {
@@ -189,16 +299,16 @@ onMounted(() => {
       <div>
         <h1 class="page-title">发现与安装</h1>
         <p class="page-subtitle">
-          通过远程 URL 直接拉取安装，或浏览静态 JSON 应用商店源。安装后的资源将完整缓存到本地，断网亦可运行。
+          支持远程应用 URL、.zip 压缩包直链或导入本地 .zip 安装包，也可浏览静态 JSON 应用商店源。安装后的资源将完整缓存到本地，断网亦可运行。
         </p>
       </div>
     </div>
 
-    <!-- Direct Remote URL Installer -->
+    <!-- Direct Remote URL & ZIP Installer -->
     <div class="surface-card panel-card">
       <div class="panel-head">
-        <h2 class="panel-title">从远程 URL 安装应用</h2>
-        <span class="badge">CORS 静态包 · mortix-manifest.json</span>
+        <h2 class="panel-title">从远程 URL 或 ZIP 安装应用</h2>
+        <span class="badge">应用地址 · mortix-manifest.json · .zip</span>
       </div>
 
       <form class="url-form" @submit.prevent="handlePreview">
@@ -207,7 +317,7 @@ onMounted(() => {
           v-model="remoteUrl"
           type="url"
           class="input url-input"
-          placeholder="输入应用地址或清单 JSON URL，例如 https://example.com/apps/quick-notes/"
+          placeholder="输入应用地址、mortix-manifest.json 或 .zip 压缩包 URL"
           required
         />
         <button
@@ -222,12 +332,41 @@ onMounted(() => {
           id="btn-direct-install"
           type="button"
           class="btn btn-primary"
-          :disabled="!remoteUrl.trim() || Boolean(installingKey)"
+          :disabled="!remoteUrl.trim() || previewLoading || Boolean(installingKey)"
           @click="handleInstallFromUrl(remoteUrl, 'manual')"
         >
           {{ installingKey === 'manual' ? '安装中...' : '直接安装' }}
         </button>
       </form>
+
+      <div
+        class="zip-dropzone"
+        :class="{ active: dragOverZip, disabled: previewLoading || Boolean(installingKey) }"
+        @dragover.prevent="dragOverZip = true"
+        @dragleave.prevent="dragOverZip = false"
+        @drop.prevent="handleZipDrop"
+      >
+        <input
+          id="input-local-zip"
+          ref="zipFileInput"
+          type="file"
+          accept=".zip,application/zip,application/x-zip-compressed"
+          hidden
+          @change="handleZipFileChange"
+        />
+        <span class="zip-drop-text">
+          或直接拖入 / 选择本地 <code>.zip</code> 应用压缩包离线导入（无需 CORS）
+        </span>
+        <button
+          id="btn-import-local-zip"
+          type="button"
+          class="btn btn-sm"
+          :disabled="previewLoading || Boolean(installingKey)"
+          @click="triggerZipPicker"
+        >
+          导入本地 .zip
+        </button>
+      </div>
 
       <div class="example-chips">
         <span class="chip-label">内置应用快捷填入：</span>
@@ -249,19 +388,26 @@ onMounted(() => {
 
       <div v-if="installingKey === 'manual' && progress" class="progress-box">
         <div class="progress-meta">
-          <span>
-            {{
-              progress.phase === 'manifest'
-                ? '正在读取应用清单...'
-                : progress.phase === 'downloading'
-                  ? `正在离线缓存资源 (${progress.loaded}/${progress.total})`
-                  : '正在写入本地存储...'
-            }}
-          </span>
-          <span>{{ progressPercent }}%</span>
+          <span>{{ progressStatusText }}</span>
+          <span>{{ progressRightLabel }}</span>
         </div>
         <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${progressPercent}%` }" />
+          <div
+            class="progress-fill"
+            :class="{
+              indeterminate:
+                progress.phase === 'downloading' &&
+                progress.currentFile === '__zip__' &&
+                progress.total <= 0,
+            }"
+            :style="
+              progress.phase === 'downloading' &&
+              progress.currentFile === '__zip__' &&
+              progress.total <= 0
+                ? undefined
+                : { width: `${progressPercent}%` }
+            "
+          />
         </div>
       </div>
 
@@ -280,6 +426,12 @@ onMounted(() => {
           </div>
           <p class="preview-desc">{{ preview.manifest.description }}</p>
           <div class="preview-meta">
+            <span v-if="preview.sourceType === 'zip' && preview.zipBytes">
+              远程 ZIP · {{ formatBytes(preview.zipBytes) }} ·
+            </span>
+            <span v-else-if="preview.sourceType === 'local-zip' && preview.zipBytes">
+              本地 ZIP · {{ formatBytes(preview.zipBytes) }} ·
+            </span>
             <span>共 {{ preview.manifest.files.length }} 个静态资源文件</span>
             <span v-if="preview.manifest.permissions?.length">
               · 权限：{{ preview.manifest.permissions.join(', ') }}
@@ -291,7 +443,7 @@ onMounted(() => {
           type="button"
           class="btn btn-primary"
           :disabled="Boolean(installingKey)"
-          @click="handleInstallFromUrl(preview.manifestUrl, 'manual')"
+          @click="handleConfirmPreviewInstall"
         >
           {{
             installedMap.has(preview.manifest.id)
@@ -408,7 +560,7 @@ onMounted(() => {
                   type="button"
                   class="btn btn-sm btn-primary"
                   :disabled="Boolean(installingKey)"
-                  @click="handleInstallFromUrl(entry.manifestUrl, `store:${entry.id}`)"
+                  @click="handleInstallFromUrl(entry.packageUrl ?? entry.manifestUrl, `store:${entry.id}`)"
                 >
                   {{
                     installingKey === `store:${entry.id}`
@@ -489,6 +641,49 @@ onMounted(() => {
   min-width: min(100%, 240px);
 }
 
+.zip-dropzone {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.zip-dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.zip-dropzone.disabled {
+  opacity: 0.6;
+}
+
+.zip-drop-text {
+  min-width: 0;
+  flex: 1 1 220px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zip-drop-text code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
 .example-chips {
   display: flex;
   align-items: center;
@@ -536,6 +731,7 @@ onMounted(() => {
 .progress-meta {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -551,6 +747,20 @@ onMounted(() => {
   height: 100%;
   background: var(--accent);
   transition: width 150ms ease;
+}
+
+.progress-fill.indeterminate {
+  width: 45%;
+  animation: progress-indeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(240%);
+  }
 }
 
 .preview-card {
@@ -746,6 +956,11 @@ onMounted(() => {
   .registry-add-form .btn {
     flex: 1;
     height: 38px;
+  }
+
+  .zip-dropzone .btn {
+    width: 100%;
+    height: 36px;
   }
 
   .preview-card .btn {

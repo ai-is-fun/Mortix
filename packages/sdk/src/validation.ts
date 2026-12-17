@@ -31,6 +31,20 @@ export function isSafeRelativePath(p: string): boolean {
   return true
 }
 
+export function isZipUrl(input: string): boolean {
+  const raw = input.trim()
+  if (!raw) return false
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return false
+    }
+    return url.pathname.toLowerCase().endsWith('.zip')
+  } catch {
+    return false
+  }
+}
+
 export function normalizeManifestUrl(input: string): string {
   const raw = input.trim()
   if (!raw) {
@@ -45,7 +59,8 @@ export function normalizeManifestUrl(input: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`仅支持 http 或 https 协议：${url.protocol}`)
   }
-  if (!url.pathname.endsWith('.json')) {
+  const lowerPath = url.pathname.toLowerCase()
+  if (!lowerPath.endsWith('.json') && !lowerPath.endsWith('.zip')) {
     const basePath = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
     url.pathname = `${basePath}${MORTIX_DEFAULT_MANIFEST_FILE}`
   }
@@ -233,16 +248,33 @@ export function validateRegistryIndex(raw: unknown, registryUrl?: string): Morti
     if (typeof entry.description !== 'string') {
       throw new Error(`apps[${idx}].description 无效`)
     }
-    if (typeof entry.manifestUrl !== 'string' || !entry.manifestUrl.trim()) {
+    const hasManifestUrl = typeof entry.manifestUrl === 'string' && entry.manifestUrl.trim().length > 0
+    const hasPackageUrl = typeof entry.packageUrl === 'string' && entry.packageUrl.trim().length > 0
+    if (!hasManifestUrl && !hasPackageUrl) {
       throw new Error(`apps[${idx}].manifestUrl 无效`)
     }
+
+    let resolvedPackageUrl: string | undefined
+    if (hasPackageUrl) {
+      const pkgParsed = new URL(normalizeUrlMaybeRelative(registryUrl, entry.packageUrl as string))
+      pkgParsed.hash = ''
+      resolvedPackageUrl = pkgParsed.toString()
+    }
+
+    const manifestUrl = hasManifestUrl
+      ? normalizeManifestUrl(normalizeUrlMaybeRelative(registryUrl, entry.manifestUrl as string))
+      : (resolvedPackageUrl as string)
 
     const result: RegistryAppEntry = {
       id: entry.id,
       name: entry.name.trim(),
       version: entry.version.trim(),
       description: entry.description.trim(),
-      manifestUrl: normalizeManifestUrl(normalizeUrlMaybeRelative(registryUrl, entry.manifestUrl)),
+      manifestUrl,
+    }
+
+    if (resolvedPackageUrl) {
+      result.packageUrl = resolvedPackageUrl
     }
 
     if (typeof entry.shortName === 'string' && entry.shortName.trim()) {
@@ -284,6 +316,7 @@ const MIME_MAP: Record<string, string> = {
   css: 'text/css; charset=utf-8',
   json: 'application/json; charset=utf-8',
   webmanifest: 'application/manifest+json; charset=utf-8',
+  zip: 'application/zip',
   svg: 'image/svg+xml',
   png: 'image/png',
   jpg: 'image/jpeg',

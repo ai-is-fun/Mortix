@@ -1,11 +1,13 @@
 import {
   guessMimeType,
   idbClearApp,
+  isZipUrl,
   MORTIX_APP_CACHE_PREFIX,
   normalizeManifestUrl,
   resolveRelativeUrl,
   validateAppManifest,
   type InstalledAppRecord,
+  type InstallSourceType,
   type MortixAppManifest,
 } from '@mortix/sdk'
 import { getAppRouteBase, withBase } from './base-url.js'
@@ -16,16 +18,26 @@ import {
   formatCacheStorageError,
   getCacheStorage,
 } from './runtime.js'
+import {
+  extractMortixZipAssets,
+  inspectMortixZip,
+  isZipBytes,
+  MAX_ZIP_ARCHIVE_BYTES,
+  type PreparedZipPackage,
+} from './zip.js'
 import { MORTIX_APP_META_FILE } from '../sw/virtual-host.js'
 
 export interface ManifestPreview {
   manifestUrl: string
   manifest: MortixAppManifest
   iconPreviewUrl: string
+  sourceType: InstallSourceType
+  zipPackage?: PreparedZipPackage
+  zipBytes?: number
 }
 
 export interface InstallProgress {
-  phase: 'manifest' | 'downloading' | 'caching' | 'saving' | 'done'
+  phase: 'manifest' | 'downloading' | 'extracting' | 'caching' | 'saving' | 'done'
   loaded: number
   total: number
   currentFile?: string
@@ -51,8 +63,141 @@ export function assertInstallRuntimeReady(): CacheStorage {
   return cacheStorage
 }
 
-export async function fetchManifestPreview(rawUrl: string): Promise<ManifestPreview> {
-  const manifestUrl = normalizeManifestUrl(rawUrl)
+function cleanRemoteUrl(rawInput: string): URL {
+  const raw = rawInput.trim()
+  if (!raw) {
+    throw new Error('请输入有效的远程应用 URL')
+  }
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new Error(`无效的 URL 格式：${raw}`)
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`仅支持 http 或 https 协议：${url.protocol}`)
+  }
+  url.hash = ''
+  return url
+}
+
+function isZipContentType(contentType: string | null): boolean {
+  const ct = (contentType ?? '').toLowerCase()
+  return ct.includes('application/zip') || ct.includes('application/x-zip')
+}
+
+async function readResponseBufferWithProgress(
+  response: Response,
+  onDownloadProgress?: (loaded: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const headerLength = Number(response.headers.get('Content-Length') || 0)
+  const totalBytes = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0
+  if (totalBytes > MAX_ZIP_ARCHIVE_BYTES) {
+    throw new Error(
+      `ZIP 压缩包体积超过限制（最大支持 ${Math.round(MAX_ZIP_ARCHIVE_BYTES / (1024 * 1024))} MB）`,
+    )
+  }
+
+  if (onDownloadProgress && response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let loaded = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value && value.byteLength > 0) {
+        loaded += value.byteLength
+        if (loaded > MAX_ZIP_ARCHIVE_BYTES) {
+          await reader.cancel().catch(() => undefined)
+          throw new Error(
+            `ZIP 压缩包体积超过限制（最大支持 ${Math.round(MAX_ZIP_ARCHIVE_BYTES / (1024 * 1024))} MB）`,
+          )
+        }
+        chunks.push(value)
+        onDownloadProgress(loaded, totalBytes)
+      }
+    }
+    const merged = new Uint8Array(loaded)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return merged.buffer
+  }
+
+  const buffer = await response.arrayBuffer()
+  if (buffer.byteLength > MAX_ZIP_ARCHIVE_BYTES) {
+    throw new Error(
+      `ZIP 压缩包体积超过限制（最大支持 ${Math.round(MAX_ZIP_ARCHIVE_BYTES / (1024 * 1024))} MB）`,
+    )
+  }
+  onDownloadProgress?.(buffer.byteLength, totalBytes || buffer.byteLength)
+  return buffer
+}
+
+export async function fetchZipBuffer(
+  zipUrl: string,
+  onDownloadProgress?: (loaded: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  let response: Response
+  try {
+    response = await fetch(zipUrl, { mode: 'cors', cache: 'no-store' })
+  } catch (err) {
+    throw new Error(
+      `无法拉取 ZIP 安装包 (${zipUrl})：${err instanceof Error ? err.message : '网络或 CORS 错误'}。如果目标服务器未开启 CORS（如部分 GitHub Release 直链），可先下载到本地后通过「导入本地 .zip」安装。`,
+    )
+  }
+
+  if (!response.ok) {
+    throw new Error(`下载 ZIP 安装包失败 (HTTP ${response.status})：${zipUrl}`)
+  }
+
+  return readResponseBufferWithProgress(response, onDownloadProgress)
+}
+
+async function buildZipPreview(buffer: ArrayBuffer, sourceUrl: string): Promise<ManifestPreview> {
+  const zipPackage = await inspectMortixZip(buffer, withBase('icons/icon-192.png'))
+  return {
+    manifestUrl: sourceUrl,
+    manifest: zipPackage.manifest,
+    iconPreviewUrl: zipPackage.iconPreviewUrl,
+    sourceType: 'zip',
+    zipPackage,
+    zipBytes: zipPackage.zipBytes,
+  }
+}
+
+function buildManifestPreview(manifestUrl: string, json: unknown): ManifestPreview {
+  const manifest = validateAppManifest(json)
+  const firstIcon = manifest.icons[0]
+  const iconPreviewUrl = firstIcon
+    ? resolveRelativeUrl(manifestUrl, firstIcon.src)
+    : withBase('icons/icon-192.png')
+  return {
+    manifestUrl,
+    manifest,
+    iconPreviewUrl,
+    sourceType: 'manifest',
+  }
+}
+
+export async function fetchManifestPreview(
+  rawUrl: string,
+  options?: {
+    forceZip?: boolean
+    onDownloadProgress?: (loaded: number, total: number) => void
+  },
+): Promise<ManifestPreview> {
+  const parsedRaw = cleanRemoteUrl(rawUrl)
+  const cleanedRawUrl = parsedRaw.toString()
+
+  if (options?.forceZip || isZipUrl(cleanedRawUrl)) {
+    const buffer = await fetchZipBuffer(cleanedRawUrl, options?.onDownloadProgress)
+    return buildZipPreview(buffer, cleanedRawUrl)
+  }
+
+  const manifestUrl = normalizeManifestUrl(cleanedRawUrl)
   let response: Response
   try {
     response = await fetch(manifestUrl, { mode: 'cors', cache: 'no-store' })
@@ -63,23 +208,73 @@ export async function fetchManifestPreview(rawUrl: string): Promise<ManifestPrev
   }
 
   if (!response.ok) {
+    // Probe raw URL as a dynamic/signed .zip download endpoint when path didn't end with '/'
+    if (cleanedRawUrl !== manifestUrl && !parsedRaw.pathname.endsWith('/')) {
+      try {
+        const probeRes = await fetch(cleanedRawUrl, { mode: 'cors', cache: 'no-store' })
+        if (probeRes.ok) {
+          const probeContentType = probeRes.headers.get('Content-Type')
+          const probeBuf = await readResponseBufferWithProgress(probeRes, options?.onDownloadProgress)
+          if (isZipBytes(probeBuf) || isZipContentType(probeContentType)) {
+            return await buildZipPreview(probeBuf, cleanedRawUrl)
+          }
+          try {
+            const json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(probeBuf)) as unknown
+            return buildManifestPreview(cleanedRawUrl, json)
+          } catch {
+            // Ignore non-manifest fallback response and surface original HTTP error
+          }
+        }
+      } catch (probeErr) {
+        if (
+          probeErr instanceof Error &&
+          (probeErr.message.includes('ZIP') || probeErr.message.includes('mortix-manifest.json'))
+        ) {
+          throw probeErr
+        }
+      }
+    }
+
     throw new Error(`获取应用清单失败 (HTTP ${response.status})：${manifestUrl}`)
+  }
+
+  const contentType = response.headers.get('Content-Type')
+  if (isZipContentType(contentType)) {
+    const buffer = await readResponseBufferWithProgress(response, options?.onDownloadProgress)
+    return buildZipPreview(buffer, manifestUrl)
+  }
+
+  const buf = await response.arrayBuffer()
+  if (isZipBytes(buf)) {
+    return buildZipPreview(buf, manifestUrl)
   }
 
   let json: unknown
   try {
-    json = await response.json()
+    json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buf))
   } catch {
     throw new Error(`清单文件不是有效的 JSON：${manifestUrl}`)
   }
 
-  const manifest = validateAppManifest(json)
-  const firstIcon = manifest.icons[0]
-  const iconPreviewUrl = firstIcon
-    ? resolveRelativeUrl(manifestUrl, firstIcon.src)
-    : withBase('icons/icon-192.png')
+  return buildManifestPreview(manifestUrl, json)
+}
 
-  return { manifestUrl, manifest, iconPreviewUrl }
+export async function previewZipFile(file: File): Promise<ManifestPreview> {
+  if (file.size > MAX_ZIP_ARCHIVE_BYTES) {
+    throw new Error(
+      `ZIP 压缩包体积超过限制（最大支持 ${Math.round(MAX_ZIP_ARCHIVE_BYTES / (1024 * 1024))} MB）`,
+    )
+  }
+  const buffer = await file.arrayBuffer()
+  const zipPackage = await inspectMortixZip(buffer, withBase('icons/icon-192.png'))
+  return {
+    manifestUrl: `local-zip://${encodeURIComponent(file.name)}`,
+    manifest: zipPackage.manifest,
+    iconPreviewUrl: zipPackage.iconPreviewUrl,
+    sourceType: 'local-zip',
+    zipPackage,
+    zipBytes: zipPackage.zipBytes,
+  }
 }
 
 async function renderFallbackPngIcon(
@@ -161,49 +356,17 @@ async function downloadInBatches<T, R>(
   return results
 }
 
-export async function installOrUpdateApp(
-  rawUrl: string,
-  onProgress?: (progress: InstallProgress) => void,
-): Promise<InstalledAppRecord> {
-  const cacheStorage = assertInstallRuntimeReady()
-  onProgress?.({ phase: 'manifest', loaded: 0, total: 1 })
-  const { manifestUrl, manifest } = await fetchManifestPreview(rawUrl)
-
-  const fileSet = new Set<string>(manifest.files)
-  fileSet.add(manifest.entry)
-  for (const icon of manifest.icons) {
-    fileSet.add(icon.src)
-  }
-  const relPaths = Array.from(fileSet)
-
-  let loadedCount = 0
-  const totalCount = relPaths.length
-  onProgress?.({ phase: 'downloading', loaded: 0, total: totalCount })
-
-  const downloaded = await downloadInBatches(relPaths, 6, async (relPath): Promise<DownloadedAsset> => {
-    const assetUrl = resolveRelativeUrl(manifestUrl, relPath)
-    let res: Response
-    try {
-      res = await fetch(assetUrl, { mode: 'cors', cache: 'no-store' })
-    } catch (err) {
-      throw new Error(
-        `下载资源 ${relPath} 失败：${err instanceof Error ? err.message : '网络错误'}`,
-      )
-    }
-    if (!res.ok) {
-      throw new Error(`下载资源 ${relPath} 失败 (HTTP ${res.status})`)
-    }
-    const buffer = await res.arrayBuffer()
-    const contentType = guessMimeType(relPath, res.headers.get('Content-Type'))
-    loadedCount++
-    onProgress?.({
-      phase: 'downloading',
-      loaded: loadedCount,
-      total: totalCount,
-      currentFile: relPath,
-    })
-    return { relPath, buffer, contentType }
-  })
+async function commitAppAssets(params: {
+  cacheStorage: CacheStorage
+  manifest: MortixAppManifest
+  assets: DownloadedAsset[]
+  sourceUrl: string
+  sourceType: InstallSourceType
+  onProgress?: (progress: InstallProgress) => void
+}): Promise<InstalledAppRecord> {
+  const { cacheStorage, manifest, sourceUrl, sourceType, onProgress } = params
+  const downloaded = [...params.assets]
+  const totalCount = downloaded.length
 
   // Ensure valid PNG icons exist for Chromium/iOS PWA installability
   const has192Png = manifest.icons.some(
@@ -238,7 +401,8 @@ export async function installOrUpdateApp(
   const record: InstalledAppRecord = {
     id: manifest.id,
     manifest,
-    sourceUrl: manifestUrl,
+    sourceUrl,
+    sourceType,
     installedAt: existing?.installedAt ?? now,
     updatedAt: now,
     totalBytes,
@@ -321,26 +485,175 @@ export async function installOrUpdateApp(
   return record
 }
 
+export async function installFromZipPackage(
+  zipPackage: PreparedZipPackage,
+  options: {
+    sourceUrl: string
+    sourceType: 'zip' | 'local-zip'
+    onProgress?: (progress: InstallProgress) => void
+  },
+): Promise<InstalledAppRecord> {
+  const cacheStorage = assertInstallRuntimeReady()
+  const totalCount = zipPackage.requiredFiles.length
+  options.onProgress?.({ phase: 'extracting', loaded: 0, total: totalCount })
+
+  const assets = await extractMortixZipAssets(zipPackage, (loaded, total, currentFile) => {
+    options.onProgress?.({
+      phase: 'extracting',
+      loaded,
+      total,
+      currentFile,
+    })
+  })
+
+  return commitAppAssets({
+    cacheStorage,
+    manifest: zipPackage.manifest,
+    assets,
+    sourceUrl: options.sourceUrl,
+    sourceType: options.sourceType,
+    onProgress: options.onProgress,
+  })
+}
+
+export async function installFromZipFile(
+  file: File,
+  onProgress?: (progress: InstallProgress) => void,
+): Promise<InstalledAppRecord> {
+  assertInstallRuntimeReady()
+  onProgress?.({ phase: 'manifest', loaded: 0, total: 1 })
+  const preview = await previewZipFile(file)
+  if (!preview.zipPackage) {
+    throw new Error('无法解析本地 ZIP 应用包')
+  }
+  return installFromZipPackage(preview.zipPackage, {
+    sourceUrl: preview.manifestUrl,
+    sourceType: 'local-zip',
+    onProgress,
+  })
+}
+
+export async function installOrUpdateApp(
+  rawUrl: string,
+  onProgress?: (progress: InstallProgress) => void,
+  options?: {
+    preloadedZip?: PreparedZipPackage
+    forceZip?: boolean
+  },
+): Promise<InstalledAppRecord> {
+  const cacheStorage = assertInstallRuntimeReady()
+
+  if (options?.preloadedZip) {
+    return installFromZipPackage(options.preloadedZip, {
+      sourceUrl: rawUrl,
+      sourceType: 'zip',
+      onProgress,
+    })
+  }
+
+  onProgress?.({ phase: 'manifest', loaded: 0, total: 1 })
+  const preview = await fetchManifestPreview(rawUrl, {
+    forceZip: options?.forceZip,
+    onDownloadProgress: (loaded, total) => {
+      onProgress?.({
+        phase: 'downloading',
+        loaded,
+        total,
+        currentFile: '__zip__',
+      })
+    },
+  })
+
+  if (preview.sourceType === 'zip' && preview.zipPackage) {
+    return installFromZipPackage(preview.zipPackage, {
+      sourceUrl: preview.manifestUrl,
+      sourceType: 'zip',
+      onProgress,
+    })
+  }
+
+  const { manifestUrl, manifest } = preview
+  const fileSet = new Set<string>(manifest.files)
+  fileSet.add(manifest.entry)
+  for (const icon of manifest.icons) {
+    fileSet.add(icon.src)
+  }
+  const relPaths = Array.from(fileSet)
+
+  let loadedCount = 0
+  const totalCount = relPaths.length
+  onProgress?.({ phase: 'downloading', loaded: 0, total: totalCount })
+
+  const downloaded = await downloadInBatches(relPaths, 6, async (relPath): Promise<DownloadedAsset> => {
+    const assetUrl = resolveRelativeUrl(manifestUrl, relPath)
+    let res: Response
+    try {
+      res = await fetch(assetUrl, { mode: 'cors', cache: 'no-store' })
+    } catch (err) {
+      throw new Error(
+        `下载资源 ${relPath} 失败：${err instanceof Error ? err.message : '网络错误'}`,
+      )
+    }
+    if (!res.ok) {
+      throw new Error(`下载资源 ${relPath} 失败 (HTTP ${res.status})`)
+    }
+    const buffer = await res.arrayBuffer()
+    const contentType = guessMimeType(relPath, res.headers.get('Content-Type'))
+    loadedCount++
+    onProgress?.({
+      phase: 'downloading',
+      loaded: loadedCount,
+      total: totalCount,
+      currentFile: relPath,
+    })
+    return { relPath, buffer, contentType }
+  })
+
+  return commitAppAssets({
+    cacheStorage,
+    manifest,
+    assets: downloaded,
+    sourceUrl: manifestUrl,
+    sourceType: 'manifest',
+    onProgress,
+  })
+}
+
 export interface AppUpdateCheckResult {
   hasUpdate: boolean
   currentVersion: string
   latestVersion: string
   manifestUrl: string
   manifest: MortixAppManifest
+  zipPackage?: PreparedZipPackage
 }
 
 export async function checkAppUpdate(app: InstalledAppRecord): Promise<AppUpdateCheckResult> {
-  const { manifest, manifestUrl } = await fetchManifestPreview(app.sourceUrl)
-  if (manifest.id !== app.id) {
-    throw new Error(`远程清单 ID (${manifest.id}) 与已安装应用 (${app.id}) 不匹配`)
+  if (
+    app.sourceType === 'local-zip' ||
+    app.sourceUrl.startsWith('local-zip://') ||
+    !app.sourceUrl
+  ) {
+    throw new Error('该应用由本地 ZIP 导入，请通过「发现与安装 → 导入本地 .zip」安装新版本')
   }
-  return {
-    hasUpdate: manifest.version !== app.manifest.version,
+
+  const preview = await fetchManifestPreview(app.sourceUrl, {
+    forceZip: app.sourceType === 'zip',
+  })
+  if (preview.manifest.id !== app.id) {
+    throw new Error(`远程清单 ID (${preview.manifest.id}) 与已安装应用 (${app.id}) 不匹配`)
+  }
+  const result: AppUpdateCheckResult = {
+    hasUpdate: preview.manifest.version !== app.manifest.version,
     currentVersion: app.manifest.version,
-    latestVersion: manifest.version,
-    manifestUrl,
-    manifest,
+    latestVersion: preview.manifest.version,
+    manifestUrl: preview.manifestUrl,
+    manifest: preview.manifest,
   }
+  if (preview.zipPackage) {
+    result.zipPackage = preview.zipPackage
+  }
+  return result
 }
 
 export async function deleteAppCacheBestEffort(
