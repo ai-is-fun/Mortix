@@ -1,0 +1,185 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted } from 'vue'
+import type { InstalledAppRecord, MortixAppManifest } from '@mortix/sdk'
+import { getAppRouteBase } from '../core/base-url.js'
+import type { InstallProgress } from '../core/installer.js'
+import AppIcon from './AppIcon.vue'
+
+const props = defineProps<{
+  app: InstalledAppRecord
+  latestManifest: MortixAppManifest
+  busy?: boolean
+  progress?: InstallProgress | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'cancel'): void
+  (e: 'confirm'): void
+}>()
+
+const iconSrc = computed(() => {
+  const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
+  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
+})
+
+const progressLabel = computed(() => {
+  if (!props.busy) return ''
+  const p = props.progress
+  if (!p) return '正在更新...'
+  switch (p.phase) {
+    case 'manifest':
+      return '正在校验远程清单...'
+    case 'downloading':
+      return `正在下载资源 (${p.loaded}/${p.total})...`
+    case 'caching':
+      return `正在写入本地缓存 (${p.loaded}/${p.total})...`
+    case 'saving':
+      return '正在保存应用信息...'
+    default:
+      return '正在更新...'
+  }
+})
+
+function handleKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !props.busy) {
+    emit('cancel')
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeyDown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeyDown)
+})
+</script>
+
+<template>
+  <div class="modal-backdrop" @click.self="!busy && emit('cancel')">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="update-confirm-title">
+      <div class="modal-head">
+        <AppIcon
+          :src="iconSrc"
+          :name="app.manifest.name"
+          :theme-color="app.manifest.themeColor"
+          :size="44"
+        />
+        <div class="modal-head-text">
+          <h2 id="update-confirm-title" class="modal-title">发现「{{ app.manifest.name }}」新版本</h2>
+          <div class="version-compare">
+            <span class="ver-chip">v{{ app.manifest.version }}</span>
+            <span class="ver-arrow" aria-hidden="true">→</span>
+            <span class="ver-chip ver-chip-new">v{{ latestManifest.version }}</span>
+          </div>
+        </div>
+      </div>
+
+      <p class="modal-desc">
+        新版本包含 {{ latestManifest.files.length }} 个应用文件。更新过程不会清除已保存的本地数据；如果暂不更新，当前版本仍可继续正常使用。
+      </p>
+
+      <div v-if="busy && progressLabel" class="update-progress" role="status" aria-live="polite">
+        {{ progressLabel }}
+      </div>
+
+      <div class="modal-actions">
+        <button
+          id="btn-cancel-update"
+          type="button"
+          class="btn"
+          :disabled="busy"
+          @click="emit('cancel')"
+        >
+          暂不更新
+        </button>
+        <button
+          id="btn-confirm-update"
+          type="button"
+          class="btn btn-primary"
+          :disabled="busy"
+          @click="emit('confirm')"
+        >
+          {{ busy ? '正在更新...' : '立即更新' }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.modal-head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.version-compare {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ver-chip {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.ver-chip-new {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ver-arrow {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.modal-desc {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.update-progress {
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .modal-actions .btn {
+    flex: 1;
+    height: 40px;
+  }
+}
+</style>

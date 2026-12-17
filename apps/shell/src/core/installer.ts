@@ -321,19 +321,25 @@ export async function installOrUpdateApp(
   return record
 }
 
-export async function checkAppUpdate(app: InstalledAppRecord): Promise<{
+export interface AppUpdateCheckResult {
   hasUpdate: boolean
+  currentVersion: string
   latestVersion: string
   manifestUrl: string
-}> {
+  manifest: MortixAppManifest
+}
+
+export async function checkAppUpdate(app: InstalledAppRecord): Promise<AppUpdateCheckResult> {
   const { manifest, manifestUrl } = await fetchManifestPreview(app.sourceUrl)
   if (manifest.id !== app.id) {
     throw new Error(`远程清单 ID (${manifest.id}) 与已安装应用 (${app.id}) 不匹配`)
   }
   return {
     hasUpdate: manifest.version !== app.manifest.version,
+    currentVersion: app.manifest.version,
     latestVersion: manifest.version,
     manifestUrl,
+    manifest,
   }
 }
 

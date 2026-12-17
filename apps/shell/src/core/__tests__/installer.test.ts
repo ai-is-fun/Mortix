@@ -13,7 +13,7 @@ vi.mock('../db.js', () => ({
   deleteInstalledApp: mockDeleteInstalledApp,
 }))
 
-import { installOrUpdateApp } from '../installer.js'
+import { checkAppUpdate, installOrUpdateApp } from '../installer.js'
 import { MORTIX_APP_META_FILE } from '../../sw/virtual-host.js'
 
 const v1Manifest: MortixAppManifest = {
@@ -226,3 +226,53 @@ describe('installOrUpdateApp atomic update behavior', () => {
     expect(await store.get('/p/quick-notes/index.html')!.text()).toBe('<html>v0.1.0</html>')
   })
 })
+
+describe('checkAppUpdate', () => {
+  it('returns manifest details and does not touch Cache Storage or IDB when update is available', async () => {
+    const events: string[] = []
+    const existingRecord: InstalledAppRecord = {
+      id: 'quick-notes',
+      manifest: v1Manifest,
+      sourceUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
+      installedAt: 1000,
+      updatedAt: 1500,
+      totalBytes: 500,
+    }
+    const { cache } = makeInMemoryCache({}, events)
+    const { cacheStorage } = stubEnvironment(cache, events, v2Manifest)
+
+    const result = await checkAppUpdate(existingRecord)
+
+    expect(result).toEqual({
+      hasUpdate: true,
+      currentVersion: '0.1.0',
+      latestVersion: '0.2.0',
+      manifestUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
+      manifest: v2Manifest,
+    })
+    expect(cacheStorage.open).not.toHaveBeenCalled()
+    expect(cacheStorage.delete).not.toHaveBeenCalled()
+    expect(mockPutInstalledApp).not.toHaveBeenCalled()
+  })
+
+  it('returns hasUpdate: false when remote version matches installed version', async () => {
+    const events: string[] = []
+    const existingRecord: InstalledAppRecord = {
+      id: 'quick-notes',
+      manifest: v1Manifest,
+      sourceUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
+      installedAt: 1000,
+      updatedAt: 1500,
+      totalBytes: 500,
+    }
+    const { cache } = makeInMemoryCache({}, events)
+    stubEnvironment(cache, events, v1Manifest)
+
+    const result = await checkAppUpdate(existingRecord)
+
+    expect(result.hasUpdate).toBe(false)
+    expect(result.currentVersion).toBe('0.1.0')
+    expect(result.latestVersion).toBe('0.1.0')
+  })
+})
+

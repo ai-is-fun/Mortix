@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import type { InstalledAppRecord, ThemeMode } from '@mortix/sdk'
+import type { InstalledAppRecord, MortixAppManifest, ThemeMode } from '@mortix/sdk'
 import {
   ensureDefaultRegistry,
   listInstalledApps,
@@ -8,7 +8,12 @@ import {
   type RegistryRecord,
 } from './core/db.js'
 import { createHostBridge } from './core/host-bridge.js'
-import { checkAppUpdate, installOrUpdateApp, uninstallApp } from './core/installer.js'
+import {
+  checkAppUpdate,
+  installOrUpdateApp,
+  uninstallApp,
+  type InstallProgress,
+} from './core/installer.js'
 import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
@@ -19,6 +24,13 @@ import StoreView from './components/StoreView.vue'
 import ToastStack from './components/ToastStack.vue'
 import TopBar, { type ShellTab } from './components/TopBar.vue'
 import UninstallModal from './components/UninstallModal.vue'
+import UpdateConfirmModal from './components/UpdateConfirmModal.vue'
+
+interface PendingAppUpdate {
+  app: InstalledAppRecord
+  manifestUrl: string
+  latestManifest: MortixAppManifest
+}
 
 const activeTab = ref<ShellTab>('launcher')
 const installedApps = ref<InstalledAppRecord[]>([])
@@ -29,6 +41,9 @@ const installGuideApp = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
 const uninstalling = ref(false)
 const checkingAppId = ref<string | null>(null)
+const pendingUpdate = ref<PendingAppUpdate | null>(null)
+const updatingApp = ref(false)
+const updateProgress = ref<InstallProgress | null>(null)
 
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
@@ -89,7 +104,7 @@ async function handleAppInstalled(record: InstalledAppRecord) {
 }
 
 async function handleCheckUpdate(app: InstalledAppRecord) {
-  if (checkingAppId.value) return
+  if (checkingAppId.value || updatingApp.value) return
   checkingAppId.value = app.id
   try {
     const result = await checkAppUpdate(app)
@@ -97,16 +112,44 @@ async function handleCheckUpdate(app: InstalledAppRecord) {
       pushToast(`「${app.manifest.name}」已是最新版本 (v${app.manifest.version})`, 'info')
       return
     }
-    const updated = await installOrUpdateApp(result.manifestUrl)
+    pendingUpdate.value = {
+      app,
+      manifestUrl: result.manifestUrl,
+      latestManifest: result.manifest,
+    }
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '检查更新失败', 'error')
+  } finally {
+    checkingAppId.value = null
+  }
+}
+
+function cancelPendingUpdate() {
+  if (updatingApp.value) return
+  pendingUpdate.value = null
+  updateProgress.value = null
+}
+
+async function confirmPendingUpdate() {
+  const target = pendingUpdate.value
+  if (!target || updatingApp.value) return
+  updatingApp.value = true
+  updateProgress.value = null
+  try {
+    const updated = await installOrUpdateApp(target.manifestUrl, (progress) => {
+      updateProgress.value = progress
+    })
     await reloadApps()
+    pendingUpdate.value = null
     pushToast(
       `「${updated.manifest.name}」已更新到 v${updated.manifest.version}`,
       'success',
     )
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '检查更新失败', 'error')
+    pushToast(err instanceof Error ? err.message : '更新应用失败', 'error', 5500)
   } finally {
-    checkingAppId.value = null
+    updatingApp.value = false
+    updateProgress.value = null
   }
 }
 
@@ -242,6 +285,16 @@ onBeforeUnmount(() => {
       :busy="uninstalling"
       @cancel="uninstallTarget = null"
       @confirm="confirmUninstall"
+    />
+
+    <UpdateConfirmModal
+      v-if="pendingUpdate"
+      :app="pendingUpdate.app"
+      :latest-manifest="pendingUpdate.latestManifest"
+      :busy="updatingApp"
+      :progress="updateProgress"
+      @cancel="cancelPendingUpdate"
+      @confirm="confirmPendingUpdate"
     />
   </Teleport>
 
