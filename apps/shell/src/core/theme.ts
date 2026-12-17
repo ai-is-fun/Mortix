@@ -10,9 +10,13 @@ const systemDark = ref(
 
 function readInitialThemeMode(): ThemeMode {
   if (typeof localStorage !== 'undefined') {
-    const saved = localStorage.getItem(MORTIX_THEME_STORAGE_KEY)
-    if (saved === 'light' || saved === 'dark' || saved === 'system') {
-      return saved
+    try {
+      const saved = localStorage.getItem(MORTIX_THEME_STORAGE_KEY)
+      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+        return saved
+      }
+    } catch {
+      // ignore restricted storage access
     }
   }
   return 'system'
@@ -55,7 +59,11 @@ export async function initTheme(onResolvedChange?: (theme: ResolvedTheme) => voi
     const persisted = await getSetting<ThemeMode>('theme')
     if (persisted === 'light' || persisted === 'dark' || persisted === 'system') {
       themeMode.value = persisted
-      localStorage.setItem(MORTIX_THEME_STORAGE_KEY, persisted)
+      try {
+        localStorage.setItem(MORTIX_THEME_STORAGE_KEY, persisted)
+      } catch {
+        // ignore restricted storage access
+      }
     }
   } catch {
     // ignore IDB read failure during boot
@@ -67,7 +75,11 @@ export async function initTheme(onResolvedChange?: (theme: ResolvedTheme) => voi
 export async function setThemeMode(mode: ThemeMode): Promise<void> {
   themeMode.value = mode
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(MORTIX_THEME_STORAGE_KEY, mode)
+    try {
+      localStorage.setItem(MORTIX_THEME_STORAGE_KEY, mode)
+    } catch {
+      // ignore restricted storage access
+    }
   }
   applyThemeToDocument(resolvedTheme.value)
   listener?.(resolvedTheme.value)

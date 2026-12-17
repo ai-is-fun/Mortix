@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
+import { withBase } from '../core/base-url.js'
 import AppCard from './AppCard.vue'
+
+const emptyLogoSrc = withBase('favicon.svg')
 
 const props = defineProps<{
   apps: InstalledAppRecord[]
@@ -56,7 +59,7 @@ const filteredApps = computed(() => {
 
     <div v-if="apps.length === 0" class="surface-card empty-state">
       <div class="empty-icon" aria-hidden="true">
-        <img src="/favicon.svg" alt="" width="44" height="44" />
+        <img :src="emptyLogoSrc" alt="" width="44" height="44" />
       </div>
       <h2 class="empty-title">还没有安装任何应用</h2>
       <p class="empty-desc">

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
@@ -7,6 +8,85 @@ import { build as esbuild } from 'esbuild'
 import { defineConfig, type Plugin } from 'vite'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
+const demoStoreDir = path.resolve(shellRoot, '../../examples/registry/dist')
+
+const DEMO_STORE_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+}
+
+async function handleDemoStoreRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: (err?: unknown) => void,
+): Promise<void> {
+  const rawUrl = req.url ?? '/'
+  const [pathname] = rawUrl.split('?')
+  if (!pathname.startsWith('/demo-store/')) {
+    next()
+    return
+  }
+
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', '*')
+  res.setHeader('Cache-Control', 'no-store')
+
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204
+    res.end()
+    return
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.statusCode = 405
+    res.end('Method Not Allowed')
+    return
+  }
+
+  const subPath = decodeURIComponent(pathname.slice('/demo-store/'.length))
+  const safeSubPath = path.normalize(subPath).replace(/^(\.\.[/\\])+/, '')
+  let targetPath = path.join(demoStoreDir, safeSubPath)
+
+  if (!targetPath.startsWith(demoStoreDir)) {
+    res.statusCode = 403
+    res.end('Forbidden')
+    return
+  }
+
+  try {
+    const stat = await fs.stat(targetPath)
+    if (stat.isDirectory()) {
+      targetPath = path.join(targetPath, 'index.html')
+    }
+    const content = await fs.readFile(targetPath)
+    const ext = path.extname(targetPath).toLowerCase()
+    res.statusCode = 200
+    res.setHeader('Content-Type', DEMO_STORE_MIME[ext] || 'application/octet-stream')
+    res.setHeader('Content-Length', String(content.byteLength))
+    if (req.method === 'HEAD') {
+      res.end()
+    } else {
+      res.end(content)
+    }
+  } catch {
+    res.statusCode = 404
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    res.end('Not Found')
+  }
+}
 
 async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] = []): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -15,8 +95,8 @@ async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] 
     if (entry.isDirectory()) {
       await collectPrecacheFiles(full, baseDir, acc)
     } else if (entry.isFile()) {
-      const rel = `/${path.relative(baseDir, full).split(path.sep).join('/')}`
-      if (rel === '/index.html' || rel === '/sw.js' || rel.endsWith('.map')) {
+      const rel = path.relative(baseDir, full).split(path.sep).join('/')
+      if (rel === 'sw.js' || rel.endsWith('.map')) {
         continue
       }
       acc.push(rel)
@@ -34,11 +114,22 @@ function mortixShellSwPlugin(): Plugin {
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir)
     },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html.replace(/ crossorigin(?=[ >])/g, '')
+      },
+    },
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url ?? '/'
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
+
+        if (pathname.startsWith('/demo-store/')) {
+          await handleDemoStoreRequest(req, res, next)
+          return
+        }
 
         if (pathname === '/sw.js') {
           try {
@@ -64,14 +155,20 @@ function mortixShellSwPlugin(): Plugin {
           return
         }
 
-        if (pathname === '/' || pathname === '/shell') {
+        if (pathname === '/shell') {
           res.statusCode = 302
           res.setHeader('Location', `/shell/${qs}`)
           res.end()
           return
         }
 
-        if (pathname === '/shell/' || (pathname.startsWith('/shell/') && !pathname.includes('.'))) {
+        if (
+          pathname === '/shell/favicon.svg' ||
+          pathname === '/shell/shell-manifest.webmanifest' ||
+          pathname.startsWith('/shell/icons/')
+        ) {
+          req.url = `${pathname.slice('/shell'.length)}${qs}`
+        } else if (pathname === '/shell/' || (pathname.startsWith('/shell/') && !pathname.includes('.'))) {
           req.url = `/index.html${qs}`
         }
 
@@ -79,10 +176,16 @@ function mortixShellSwPlugin(): Plugin {
       })
     },
     configurePreviewServer(server) {
-      server.middlewares.use((req, res, next) => {
+      server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url ?? '/'
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
+
+        if (pathname.startsWith('/demo-store/')) {
+          await handleDemoStoreRequest(req, res, next)
+          return
+        }
+
         if (pathname === '/shell') {
           res.statusCode = 302
           res.setHeader('Location', `/shell/${qs}`)
@@ -98,28 +201,20 @@ function mortixShellSwPlugin(): Plugin {
       const shellIndexPath = path.join(shellDir, 'index.html')
 
       const builtHtml = await fs.readFile(rootIndexPath, 'utf8')
-      await fs.mkdir(shellDir, { recursive: true })
-      await fs.writeFile(shellIndexPath, builtHtml, 'utf8')
+      const shellHtml = builtHtml.replace(
+        /(href|src)=["']\.\/(assets\/|icons\/|favicon\.svg|shell-manifest\.webmanifest)/g,
+        '$1="../$2',
+      )
 
-      const redirectHtml = `<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta http-equiv="refresh" content="0; url=./shell/" />
-    <title>Mortix</title>
-    <script>location.replace('./shell/' + location.search + location.hash);</script>
-  </head>
-  <body></body>
-</html>
-`
-      await fs.writeFile(rootIndexPath, redirectHtml, 'utf8')
+      await fs.mkdir(shellDir, { recursive: true })
+      await fs.writeFile(shellIndexPath, shellHtml, 'utf8')
 
       const files = (await collectPrecacheFiles(outDir, outDir)).sort()
-      const precacheUrls = Array.from(new Set(['/shell/', ...files]))
+      const precacheUrls = Array.from(new Set(['', 'shell/', ...files]))
 
       const hash = createHash('sha256')
       for (const rel of files) {
-        const buf = await fs.readFile(path.join(outDir, rel.slice(1)))
+        const buf = await fs.readFile(path.join(outDir, rel))
         hash.update(rel)
         hash.update(buf)
       }
@@ -142,14 +237,18 @@ function mortixShellSwPlugin(): Plugin {
 }
 
 export default defineConfig({
-  base: '/',
+  base: './',
   plugins: [vue(), mortixShellSwPlugin()],
   server: {
+    host: true,
     port: 5173,
     strictPort: true,
+    allowedHosts: true,
   },
   preview: {
+    host: true,
     port: 4173,
     strictPort: true,
+    allowedHosts: true,
   },
 })

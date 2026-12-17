@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { InstalledAppRecord, MortixRegistryIndex, RegistryAppEntry } from '@mortix/sdk'
+import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
   fetchManifestPreview,
@@ -45,10 +46,15 @@ const loadedRegistries = ref<Record<string, LoadedRegistry>>({})
 const newRegistryUrl = ref('')
 const addingRegistry = ref(false)
 
-const exampleUrlChips = [
-  { label: '轻笔记 (示例)', url: 'http://localhost:4174/apps/quick-notes/' },
-  { label: '番茄专注 (示例)', url: 'http://localhost:4174/apps/focus-timer/' },
-]
+function toOriginUrl(relPath: string): string {
+  if (typeof window === 'undefined') return `http://localhost:4173/${relPath}`
+  return new URL(withBase(relPath), window.location.origin).toString()
+}
+
+const exampleUrlChips = computed(() => [
+  { label: '轻笔记 (示例)', url: toOriginUrl('demo-store/apps/quick-notes/') },
+  { label: '番茄专注 (示例)', url: toOriginUrl('demo-store/apps/focus-timer/') },
+])
 
 const installedMap = computed(() => {
   const map = new Map<string, InstalledAppRecord>()

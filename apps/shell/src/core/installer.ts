@@ -2,13 +2,13 @@ import {
   guessMimeType,
   idbClearApp,
   MORTIX_APP_CACHE_PREFIX,
-  MORTIX_APP_ROUTE_PREFIX,
   normalizeManifestUrl,
   resolveRelativeUrl,
   validateAppManifest,
   type InstalledAppRecord,
   type MortixAppManifest,
 } from '@mortix/sdk'
+import { getAppRouteBase, withBase } from './base-url.js'
 import { deleteInstalledApp, getInstalledApp, putInstalledApp } from './db.js'
 
 export interface ManifestPreview {
@@ -56,7 +56,7 @@ export async function fetchManifestPreview(rawUrl: string): Promise<ManifestPrev
   const firstIcon = manifest.icons[0]
   const iconPreviewUrl = firstIcon
     ? resolveRelativeUrl(manifestUrl, firstIcon.src)
-    : '/icons/icon-192.png'
+    : withBase('icons/icon-192.png')
 
   return { manifestUrl, manifest, iconPreviewUrl }
 }
@@ -220,7 +220,7 @@ export async function installOrUpdateApp(
   await Promise.all(
     downloaded.map(async (asset) => {
       totalBytes += asset.buffer.byteLength
-      const cacheKey = `${MORTIX_APP_ROUTE_PREFIX}${manifest.id}/${asset.relPath}`
+      const cacheKey = `${getAppRouteBase(manifest.id)}${asset.relPath}`
       const res = new Response(asset.buffer, {
         status: 200,
         headers: {

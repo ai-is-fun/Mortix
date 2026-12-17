@@ -34,7 +34,7 @@ function detectAppId(explicitAppId?: string): string {
     return explicitAppId.trim()
   }
   if (typeof window !== 'undefined') {
-    const match = window.location.pathname.match(/^\/p\/([a-z0-9][a-z0-9-]{1,48})(?:\/|$)/)
+    const match = window.location.pathname.match(/(?:^|\/)p\/([a-z0-9][a-z0-9-]{1,48})(?:\/|$)/)
     if (match?.[1]) {
       return match[1]
     }
@@ -95,9 +95,13 @@ async function resolveStandaloneTheme(): Promise<ResolvedTheme> {
   const setting = await readMetaRecord<{ key: string; value: ThemeMode }>('settings', 'theme')
   let mode: ThemeMode | null = setting?.value ?? null
   if (!mode && typeof localStorage !== 'undefined') {
-    const raw = localStorage.getItem(MORTIX_THEME_STORAGE_KEY)
-    if (raw === 'light' || raw === 'dark' || raw === 'system') {
-      mode = raw
+    try {
+      const raw = localStorage.getItem(MORTIX_THEME_STORAGE_KEY)
+      if (raw === 'light' || raw === 'dark' || raw === 'system') {
+        mode = raw
+      }
+    } catch {
+      // ignore restricted storage access
     }
   }
   if (mode === 'light' || mode === 'dark') {

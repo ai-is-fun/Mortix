@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MORTIX_APP_ROUTE_PREFIX, type InstalledAppRecord } from '@mortix/sdk'
+import type { InstalledAppRecord } from '@mortix/sdk'
+import { getAppRouteBase } from '../core/base-url.js'
 import { formatBytes } from '../core/installer.js'
 import AppIcon from './AppIcon.vue'
 
@@ -18,7 +19,7 @@ const emit = defineEmits<{
 
 const iconSrc = computed(() => {
   const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${MORTIX_APP_ROUTE_PREFIX}${props.app.id}/${first}` : undefined
+  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
 })
 
 const sizeLabel = computed(() => formatBytes(props.app.totalBytes))

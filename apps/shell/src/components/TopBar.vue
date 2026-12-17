@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ThemeMode } from '@mortix/sdk'
+import { withBase } from '../core/base-url.js'
 import { canInstallShell, isOnline, promptInstallShell, swReady } from '../core/pwa.js'
 import { pushToast } from '../core/toasts.js'
 
@@ -22,6 +23,8 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'dark', label: '深色' },
 ]
 
+const logoSrc = withBase('favicon.svg')
+
 async function handleInstallShell() {
   const outcome = await promptInstallShell()
   if (outcome === 'accepted') {
@@ -42,7 +45,7 @@ function cycleTheme(current: ThemeMode) {
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand" @click="emit('update:activeTab', 'launcher')">
-        <img src="/favicon.svg" alt="Mortix" class="brand-logo" width="28" height="28" />
+        <img :src="logoSrc" alt="Mortix" class="brand-logo" width="28" height="28" />
         <div class="brand-text">
           <span class="brand-name">Mortix</span>
           <span class="status-pill" :class="isOnline ? 'online' : 'offline'">

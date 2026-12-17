@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledAppRecord } from '@mortix/sdk'
+import { getMortixBasePath } from '../base-url.js'
 import {
   buildAppWebManifest,
   injectPwaHeadTags,
@@ -9,7 +10,7 @@ import {
 
 const sampleRecord: InstalledAppRecord = {
   id: 'quick-notes',
-  sourceUrl: 'http://localhost:4174/apps/quick-notes/mortix-manifest.json',
+  sourceUrl: 'http://localhost:4173/demo-store/apps/quick-notes/mortix-manifest.json',
   installedAt: 1000,
   updatedAt: 2000,
   totalBytes: 42000,
@@ -32,7 +33,18 @@ const sampleRecord: InstalledAppRecord = {
 }
 
 describe('SW virtual-host helpers', () => {
-  it('parses /p/<appId> routes with and without trailing slashes', () => {
+  it('computes dynamic Mortix base path for root and subpath deployments', () => {
+    expect(getMortixBasePath('/')).toBe('/')
+    expect(getMortixBasePath('/index.html')).toBe('/')
+    expect(getMortixBasePath('/shell')).toBe('/')
+    expect(getMortixBasePath('/shell/')).toBe('/')
+    expect(getMortixBasePath('/shell/index.html')).toBe('/')
+    expect(getMortixBasePath('/proxy/4173/')).toBe('/proxy/4173/')
+    expect(getMortixBasePath('/proxy/4173/shell/')).toBe('/proxy/4173/')
+    expect(getMortixBasePath('/proxy/4173/shell/index.html')).toBe('/proxy/4173/')
+  })
+
+  it('parses /p/<appId> routes under root and subpath base paths', () => {
     expect(parseAppRoute('/p/quick-notes')).toEqual({
       appId: 'quick-notes',
       hasTrailingSlash: false,
@@ -44,6 +56,11 @@ describe('SW virtual-host helpers', () => {
       relPath: '',
     })
     expect(parseAppRoute('/p/quick-notes/assets/main.js')).toEqual({
+      appId: 'quick-notes',
+      hasTrailingSlash: true,
+      relPath: 'assets/main.js',
+    })
+    expect(parseAppRoute('/proxy/4173/p/quick-notes/assets/main.js', '/proxy/4173/')).toEqual({
       appId: 'quick-notes',
       hasTrailingSlash: true,
       relPath: 'assets/main.js',
@@ -71,6 +88,10 @@ describe('SW virtual-host helpers', () => {
         purpose: 'any',
       },
     ])
+
+    const subpathManifest = buildAppWebManifest(sampleRecord, '/proxy/4173/')
+    expect(subpathManifest.scope).toBe('/proxy/4173/p/quick-notes/')
+    expect(subpathManifest.start_url).toBe('/proxy/4173/p/quick-notes/')
   })
 
   it('injects manifest, apple-touch-icon, base href, and PWA helper cleanly without duplicates', () => {
@@ -92,10 +113,12 @@ describe('SW virtual-host helpers', () => {
     expect(patched).toContain('<script src="/p/quick-notes/_mortix_pwa_helper.js" defer></script>')
   })
 
-  it('escapes appId safely in uninstalled page', () => {
-    const html = renderUninstalledPage('bad<script>alert(1)</script>')
+  it('escapes appId safely and respects basePath in uninstalled page', () => {
+    const html = renderUninstalledPage('bad<script>alert(1)</script>', '/proxy/4173/')
     expect(html).toContain('应用未安装或已卸载')
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(html).toContain('href="/proxy/4173/favicon.svg"')
+    expect(html).toContain('href="/proxy/4173/shell/"')
   })
 })

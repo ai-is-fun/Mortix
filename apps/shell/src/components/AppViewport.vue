@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { MORTIX_APP_ROUTE_PREFIX, type InstalledAppRecord } from '@mortix/sdk'
+import type { InstalledAppRecord } from '@mortix/sdk'
+import { getAppRouteBase } from '../core/base-url.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -20,13 +21,13 @@ const iframeEl = ref<HTMLIFrameElement | null>(null)
 const reloadNonce = ref(0)
 
 const appSrc = computed(() => {
-  const base = `${MORTIX_APP_ROUTE_PREFIX}${props.app.id}/`
+  const base = getAppRouteBase(props.app.id)
   return reloadNonce.value > 0 ? `${base}?_r=${reloadNonce.value}` : base
 })
 
 const iconSrc = computed(() => {
   const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${MORTIX_APP_ROUTE_PREFIX}${props.app.id}/${first}` : undefined
+  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
 })
 
 watch(

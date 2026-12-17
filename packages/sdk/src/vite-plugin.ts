@@ -45,6 +45,12 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
     configResolved(config) {
       resolvedConfig = config
     },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html.replace(/ crossorigin(?=[ >])/g, '')
+      },
+    },
     async closeBundle() {
       if (!resolvedConfig) {
         throw new Error('[mortixAppPlugin] configResolved was not called')

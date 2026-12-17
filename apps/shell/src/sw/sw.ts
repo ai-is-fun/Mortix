@@ -9,7 +9,9 @@ import {
 import {
   buildAppWebManifest,
   buildPwaHelperScript,
+  getAppScopePath,
   injectPwaHeadTags,
+  normalizeBasePath,
   parseAppRoute,
   renderUninstalledPage,
   resolveAppAssetUrl,
@@ -21,8 +23,16 @@ declare const __MORTIX_PRECACHE_URLS__: string[]
 const sw = self as unknown as ServiceWorkerGlobalScope
 
 const SHELL_VERSION = typeof __MORTIX_SHELL_VERSION__ === 'string' ? __MORTIX_SHELL_VERSION__ : 'dev'
-const PRECACHE_URLS = Array.isArray(__MORTIX_PRECACHE_URLS__) ? __MORTIX_PRECACHE_URLS__ : []
+const PRECACHE_RELS = Array.isArray(__MORTIX_PRECACHE_URLS__) ? __MORTIX_PRECACHE_URLS__ : []
 const SHELL_CACHE_NAME = `${MORTIX_SHELL_CACHE_PREFIX}${SHELL_VERSION}`
+
+const SCOPE_URL = sw.registration?.scope ?? new URL('./', sw.location.href).toString()
+const SCOPE_PATH = normalizeBasePath(new URL(SCOPE_URL).pathname)
+
+function scopeResolve(relPath: string): string {
+  const clean = relPath.replace(/^\/+/, '')
+  return new URL(clean, SCOPE_URL).toString()
+}
 
 function readInstalledApp(appId: string): Promise<InstalledAppRecord | undefined> {
   return new Promise((resolve) => {
@@ -68,9 +78,9 @@ function readInstalledApp(appId: string): Promise<InstalledAppRecord | undefined
 sw.addEventListener('install', (event: ExtendableEvent) => {
   event.waitUntil(
     (async () => {
-      if (PRECACHE_URLS.length > 0) {
+      if (PRECACHE_RELS.length > 0) {
         const cache = await caches.open(SHELL_CACHE_NAME)
-        await cache.addAll(PRECACHE_URLS)
+        await cache.addAll(PRECACHE_RELS.map((rel) => scopeResolve(rel)))
       }
       await sw.skipWaiting()
     })(),
@@ -106,20 +116,20 @@ sw.addEventListener('message', (event: ExtendableMessageEvent) => {
 })
 
 async function handleAppRequest(request: Request, url: URL): Promise<Response> {
-  const parsed = parseAppRoute(url.pathname)
+  const parsed = parseAppRoute(url.pathname, SCOPE_PATH)
   if (!parsed) {
     return new Response('Invalid Mortix app path', { status: 400 })
   }
 
   if (!parsed.hasTrailingSlash) {
-    const redirectUrl = new URL(`/p/${parsed.appId}/${url.search}`, url.origin).toString()
+    const redirectUrl = new URL(`${getAppScopePath(parsed.appId, SCOPE_PATH)}${url.search}`, url.origin).toString()
     return Response.redirect(redirectUrl, 302)
   }
 
   const record = await readInstalledApp(parsed.appId)
   if (!record) {
     if (request.mode === 'navigate' || parsed.relPath === '' || parsed.relPath.endsWith('.html')) {
-      return new Response(renderUninstalledPage(parsed.appId), {
+      return new Response(renderUninstalledPage(parsed.appId, SCOPE_PATH), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
@@ -131,7 +141,7 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
   }
 
   if (parsed.relPath === 'manifest.webmanifest') {
-    return new Response(JSON.stringify(buildAppWebManifest(record), null, 2), {
+    return new Response(JSON.stringify(buildAppWebManifest(record, SCOPE_PATH), null, 2), {
       status: 200,
       headers: {
         'Content-Type': 'application/manifest+json; charset=utf-8',
@@ -141,7 +151,7 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
   }
 
   if (parsed.relPath === '_mortix_pwa_helper.js') {
-    return new Response(buildPwaHelperScript(record), {
+    return new Response(buildPwaHelperScript(record, SCOPE_PATH), {
       status: 200,
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8',
@@ -152,11 +162,11 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
 
   const cache = await caches.open(`${MORTIX_APP_CACHE_PREFIX}${parsed.appId}`)
   const targetRel = parsed.relPath === '' ? record.manifest.entry : parsed.relPath
-  let cached = await cache.match(resolveAppAssetUrl(parsed.appId, targetRel))
+  let cached = await cache.match(resolveAppAssetUrl(parsed.appId, targetRel, SCOPE_PATH))
 
   let isEntryRequest = targetRel === record.manifest.entry
   if (!cached && request.mode === 'navigate') {
-    cached = await cache.match(resolveAppAssetUrl(parsed.appId, record.manifest.entry))
+    cached = await cache.match(resolveAppAssetUrl(parsed.appId, record.manifest.entry, SCOPE_PATH))
     isEntryRequest = true
   }
 
@@ -170,7 +180,7 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
   const contentType = cached.headers.get('Content-Type') ?? ''
   if (isEntryRequest || contentType.toLowerCase().includes('text/html')) {
     const rawHtml = await cached.text()
-    const patchedHtml = injectPwaHeadTags(rawHtml, record)
+    const patchedHtml = injectPwaHeadTags(rawHtml, record, SCOPE_PATH)
     return new Response(patchedHtml, {
       status: 200,
       headers: {
@@ -183,13 +193,13 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
   return cached
 }
 
-async function handleShellRequest(request: Request, url: URL): Promise<Response> {
-  if (url.pathname === '/' || url.pathname === '/shell') {
-    return Response.redirect(new URL(`/shell/${url.search}`, url.origin).toString(), 302)
+async function handleShellRequest(request: Request, url: URL, relPath: string): Promise<Response> {
+  if (relPath === 'shell') {
+    return Response.redirect(new URL(`${SCOPE_PATH}shell/${url.search}`, url.origin).toString(), 302)
   }
 
   // Dev mode: network-first with fallback
-  if (PRECACHE_URLS.length === 0) {
+  if (PRECACHE_RELS.length === 0) {
     try {
       return await fetch(request)
     } catch {
@@ -204,33 +214,38 @@ async function handleShellRequest(request: Request, url: URL): Promise<Response>
 
   // Immutable hashed assets & static icons: cache-first
   if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/icons/') ||
-    url.pathname === '/favicon.svg' ||
-    url.pathname === '/shell-manifest.webmanifest'
+    relPath.startsWith('assets/') ||
+    relPath.startsWith('icons/') ||
+    relPath === 'favicon.svg' ||
+    relPath === 'shell-manifest.webmanifest'
   ) {
-    const cached = await cache.match(url.pathname)
+    const cacheUrl = scopeResolve(relPath)
+    const cached = await cache.match(cacheUrl)
     if (cached) return cached
     const networkRes = await fetch(request)
     if (networkRes.ok) {
-      await cache.put(url.pathname, networkRes.clone())
+      await cache.put(cacheUrl, networkRes.clone())
     }
     return networkRes
   }
 
-  // Shell pages / navigation: network-first with instant precache fallback for 100% offline launch
+  // Shell pages / navigation: serve directly at both / and /shell/ with instant offline precache fallback
   try {
     const networkRes = await fetch(request)
-    if (networkRes.ok && (url.pathname === '/shell/' || url.pathname === '/shell/index.html')) {
-      await cache.put('/shell/index.html', networkRes.clone())
+    if (networkRes.ok) {
+      if (relPath === '' || relPath === 'index.html') {
+        await cache.put(scopeResolve('index.html'), networkRes.clone())
+      } else if (relPath === 'shell/' || relPath === 'shell/index.html') {
+        await cache.put(scopeResolve('shell/index.html'), networkRes.clone())
+      }
     }
     return networkRes
   } catch {
-    const directMatch = await cache.match(url.pathname)
+    const directMatch = await cache.match(scopeResolve(relPath))
     if (directMatch) return directMatch
-    if (request.mode === 'navigate' || url.pathname.startsWith('/shell/')) {
-      const fallback =
-        (await cache.match('/shell/index.html')) || (await cache.match('/shell/'))
+    if (request.mode === 'navigate' || relPath === '' || relPath.startsWith('shell/')) {
+      const fallbackRel = relPath.startsWith('shell/') ? 'shell/index.html' : 'index.html'
+      const fallback = await cache.match(scopeResolve(fallbackRel))
       if (fallback) return fallback
     }
     return new Response('Mortix offline resource unavailable', {
@@ -246,18 +261,21 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
 
   const url = new URL(request.url)
   if (url.origin !== sw.location.origin) return
+  if (!url.pathname.startsWith(SCOPE_PATH)) return
 
-  if (url.pathname === '/sw.js') return
+  const relPath = url.pathname.slice(SCOPE_PATH.length)
 
-  if (url.pathname === '/p' || url.pathname === '/p/') {
-    event.respondWith(Response.redirect(new URL('/shell/', url.origin).toString(), 302))
+  if (relPath === 'sw.js' || relPath.startsWith('demo-store/')) return
+
+  if (relPath === 'p' || relPath === 'p/') {
+    event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}shell/`, url.origin).toString(), 302))
     return
   }
 
-  if (url.pathname.startsWith('/p/')) {
+  if (relPath.startsWith('p/')) {
     event.respondWith(handleAppRequest(request, url))
     return
   }
 
-  event.respondWith(handleShellRequest(request, url))
+  event.respondWith(handleShellRequest(request, url, relPath))
 })

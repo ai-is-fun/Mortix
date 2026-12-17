@@ -7,10 +7,20 @@ export interface ParsedAppRoute {
   relPath: string
 }
 
-const APP_ROUTE_RE = /^\/p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/
+const APP_ROUTE_RE = /^p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/
 
-export function parseAppRoute(pathname: string): ParsedAppRoute | null {
-  const match = pathname.match(APP_ROUTE_RE)
+export function normalizeBasePath(basePath = '/'): string {
+  const trimmed = basePath.trim()
+  if (!trimmed || trimmed === '/') return '/'
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`
+}
+
+export function parseAppRoute(pathname: string, basePath = '/'): ParsedAppRoute | null {
+  const base = normalizeBasePath(basePath)
+  if (!pathname.startsWith(base)) return null
+  const subPath = pathname.slice(base.length)
+  const match = subPath.match(APP_ROUTE_RE)
   if (!match?.[1]) return null
   const appId = match[1]
   const rest = match[2]
@@ -24,19 +34,29 @@ export function parseAppRoute(pathname: string): ParsedAppRoute | null {
   }
 }
 
-export function resolveAppAssetUrl(appId: string, relPath: string): string {
-  return `${MORTIX_APP_ROUTE_PREFIX}${appId}/${relPath}`
+export function getAppScopePath(appId: string, basePath = '/'): string {
+  const base = normalizeBasePath(basePath)
+  const prefix = MORTIX_APP_ROUTE_PREFIX.replace(/^\/+/, '')
+  return `${base}${prefix}${appId}/`
 }
 
-export function pickPrimaryIcons(record: InstalledAppRecord): {
+export function resolveAppAssetUrl(appId: string, relPath: string, basePath = '/'): string {
+  return `${getAppScopePath(appId, basePath)}${relPath}`
+}
+
+export function pickPrimaryIcons(
+  record: InstalledAppRecord,
+  basePath = '/',
+): {
   anyIcon: string
   png192: string
   png512: string
   manifestIcons: MortixAppIcon[]
 } {
   const { id, manifest, generatedIcons } = record
+  const base = normalizeBasePath(basePath)
   const resolved: MortixAppIcon[] = manifest.icons.map((icon) => ({
-    src: resolveAppAssetUrl(id, icon.src),
+    src: resolveAppAssetUrl(id, icon.src, base),
     sizes: icon.sizes,
     type: icon.type,
     purpose: icon.purpose,
@@ -51,7 +71,7 @@ export function pickPrimaryIcons(record: InstalledAppRecord): {
 
   if (!has192Png && generatedIcons?.icon192) {
     resolved.push({
-      src: resolveAppAssetUrl(id, generatedIcons.icon192),
+      src: resolveAppAssetUrl(id, generatedIcons.icon192, base),
       sizes: '192x192',
       type: 'image/png',
       purpose: 'any',
@@ -59,7 +79,7 @@ export function pickPrimaryIcons(record: InstalledAppRecord): {
   }
   if (!has512Png && generatedIcons?.icon512) {
     resolved.push({
-      src: resolveAppAssetUrl(id, generatedIcons.icon512),
+      src: resolveAppAssetUrl(id, generatedIcons.icon512, base),
       sizes: '512x512',
       type: 'image/png',
       purpose: 'any',
@@ -70,7 +90,7 @@ export function pickPrimaryIcons(record: InstalledAppRecord): {
     resolved.find((i) => i.sizes.includes('192') && i.src.toLowerCase().endsWith('.png'))?.src ??
     resolved.find((i) => i.src.toLowerCase().endsWith('.png'))?.src ??
     resolved[0]?.src ??
-    '/icons/icon-192.png'
+    `${base}icons/icon-192.png`
 
   const png512 =
     resolved.find((i) => i.sizes.includes('512') && i.src.toLowerCase().endsWith('.png'))?.src ??
@@ -97,9 +117,12 @@ export interface WebAppManifestJson {
   icons: MortixAppIcon[]
 }
 
-export function buildAppWebManifest(record: InstalledAppRecord): WebAppManifestJson {
-  const scope = `${MORTIX_APP_ROUTE_PREFIX}${record.id}/`
-  const { manifestIcons } = pickPrimaryIcons(record)
+export function buildAppWebManifest(
+  record: InstalledAppRecord,
+  basePath = '/',
+): WebAppManifestJson {
+  const scope = getAppScopePath(record.id, basePath)
+  const { manifestIcons } = pickPrimaryIcons(record, basePath)
   return {
     id: scope,
     name: record.manifest.name,
@@ -114,15 +137,19 @@ export function buildAppWebManifest(record: InstalledAppRecord): WebAppManifestJ
   }
 }
 
-export function injectPwaHeadTags(html: string, record: InstalledAppRecord): string {
-  const { id, manifest } = record
-  const scope = `${MORTIX_APP_ROUTE_PREFIX}${id}/`
-  const { anyIcon, png192 } = pickPrimaryIcons(record)
+export function injectPwaHeadTags(
+  html: string,
+  record: InstalledAppRecord,
+  basePath = '/',
+): string {
+  const { manifest } = record
+  const scope = getAppScopePath(record.id, basePath)
+  const { anyIcon, png192 } = pickPrimaryIcons(record, basePath)
   const shortTitle = escapeHtml(manifest.shortName || manifest.name)
   const themeColor = escapeHtml(manifest.themeColor || '#18181b')
 
   // Remove any pre-existing manifest or base tag from the remote bundle to avoid duplicates
-  let cleaned = html
+  const cleaned = html
     .replace(/<link\b[^>]*\brel=["']?manifest["']?[^>]*>/gi, '')
     .replace(/<base\b[^>]*>/gi, '')
 
@@ -150,17 +177,22 @@ export function injectPwaHeadTags(html: string, record: InstalledAppRecord): str
   return `${injection}\n${cleaned}`
 }
 
-export function buildPwaHelperScript(record: InstalledAppRecord): string {
+export function buildPwaHelperScript(record: InstalledAppRecord, basePath = '/'): string {
+  const base = normalizeBasePath(basePath)
   const appNameJson = JSON.stringify(record.manifest.name)
-  const scopeJson = JSON.stringify(`${MORTIX_APP_ROUTE_PREFIX}${record.id}/`)
+  const scopeJson = JSON.stringify(getAppScopePath(record.id, base))
+  const shellHomeJson = JSON.stringify(`${base}shell/`)
   return `(function () {
   if (window.self !== window.top) return;
   var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   if (isStandalone) return;
 
   var appName = ${appNameJson};
+  var shellHome = ${shellHomeJson};
   var scopeKey = 'mortix:dismiss-helper:' + ${scopeJson};
-  if (window.sessionStorage && sessionStorage.getItem(scopeKey) === '1') return;
+  try {
+    if (window.sessionStorage && sessionStorage.getItem(scopeKey) === '1') return;
+  } catch (e) {}
 
   var ua = navigator.userAgent || '';
   var isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -212,7 +244,7 @@ export function buildPwaHelperScript(record: InstalledAppRecord): string {
       '  </div>' +
       '  <div class="actions">' +
       (canInstall ? '<button type="button" class="install" id="m-install">安装到桌面</button>' : '') +
-      '    <a class="shell" href="/shell/">返回 Mortix</a>' +
+      '    <a class="shell" href="' + shellHome + '">返回 Mortix</a>' +
       '    <button type="button" class="close" id="m-close" aria-label="关闭">×</button>' +
       '  </div>' +
       '</div>';
@@ -231,7 +263,9 @@ export function buildPwaHelperScript(record: InstalledAppRecord): string {
     var closeBtn = shadow.getElementById('m-close');
     if (closeBtn) {
       closeBtn.addEventListener('click', function () {
-        if (window.sessionStorage) sessionStorage.setItem(scopeKey, '1');
+        try {
+          if (window.sessionStorage) sessionStorage.setItem(scopeKey, '1');
+        } catch (e) {}
         if (host) host.remove();
       });
     }
@@ -257,15 +291,18 @@ export function buildPwaHelperScript(record: InstalledAppRecord): string {
 `
 }
 
-export function renderUninstalledPage(appId: string): string {
+export function renderUninstalledPage(appId: string, basePath = '/'): string {
+  const base = normalizeBasePath(basePath)
   const safeId = escapeHtml(appId)
+  const faviconHref = escapeHtml(`${base}favicon.svg`)
+  const shellHref = escapeHtml(`${base}shell/`)
   return `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>应用未安装或已卸载 - Mortix</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="${faviconHref}" />
     <style>
       *, *::before, *::after {
         box-sizing: border-box;
@@ -352,7 +389,7 @@ export function renderUninstalledPage(appId: string): string {
       <p>
         本地存储中找不到应用 <code>${safeId}</code> 的缓存包。它可能尚未安装，或已被你从 Mortix 中卸载；你可以安全地删除此桌面快捷方式。
       </p>
-      <a class="btn" href="/shell/">返回 Mortix 应用中心</a>
+      <a class="btn" href="${shellHref}">返回 Mortix 应用中心</a>
     </main>
   </body>
 </html>

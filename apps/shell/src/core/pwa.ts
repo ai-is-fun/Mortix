@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { getMortixBasePath, withBase } from './base-url.js'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -58,7 +59,9 @@ export async function initPwa(): Promise<void> {
     })
 
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      const reg = await navigator.serviceWorker.register(withBase('sw.js'), {
+        scope: getMortixBasePath(),
+      })
       if (reg.waiting) {
         reg.waiting.postMessage({ type: 'SKIP_WAITING' })
       }

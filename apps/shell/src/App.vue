@@ -137,8 +137,15 @@ function handleChangeTheme(mode: ThemeMode) {
 onMounted(async () => {
   await initTheme((theme) => hostBridge.notifyThemeChange(theme))
   await initPwa()
-  registries.value = await ensureDefaultRegistry()
-  await reloadApps()
+  try {
+    registries.value = await ensureDefaultRegistry()
+    await reloadApps()
+  } catch (err) {
+    pushToast(
+      err instanceof Error ? err.message : '初始化本地存储失败',
+      'warning',
+    )
+  }
 
   const requestedAppId = new URLSearchParams(window.location.search).get('app')
   if (requestedAppId) {
