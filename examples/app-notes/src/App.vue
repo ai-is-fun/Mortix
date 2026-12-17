@@ -11,6 +11,7 @@ interface NoteItem {
 }
 
 const mortix = createMortixApp({ appId: 'quick-notes' })
+const appVersion = __APP_VERSION__
 
 const theme = ref<ResolvedTheme>('light')
 const notes = ref<NoteItem[]>([])
@@ -156,7 +157,7 @@ onMounted(async () => {
         id: 'welcome-note',
         title: '欢迎使用轻笔记',
         content:
-          '这是一个运行在 Mortix 平台中的独立 Vue 3 离线应用。\n\n无论你在 Mortix 容器内打开，还是安装到桌面作为独立 PWA 打开，所有笔记都实时保存在同一份本地 IndexedDB 中，断网也完全可用。',
+          '欢迎使用轻笔记。\n\n所有笔记都会实时保存在本地，支持搜索、置顶与 Markdown 导出，随时打开即可继续记录。',
         pinned: true,
         updatedAt: Date.now(),
       },
@@ -197,9 +198,7 @@ onBeforeUnmount(() => {
         <div class="app-brand">
           <span class="dot" />
           <strong>轻笔记</strong>
-          <span class="mode-badge">
-            {{ mortix.mode === 'embedded' ? 'Mortix 容器' : '独立离线 PWA' }}
-          </span>
+          <span class="version-badge">v{{ appVersion }}</span>
         </div>
         <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
           + 新建
@@ -252,7 +251,7 @@ onBeforeUnmount(() => {
             ← 列表
           </button>
           <span class="save-indicator save-indicator-desktop">
-            {{ saveStatus === 'saving' ? '正在保存...' : '已离线保存' }} · {{ charCount }} 字
+            {{ saveStatus === 'saving' ? '正在保存...' : '已保存' }} · {{ charCount }} 字
           </span>
           <div class="toolbar-actions">
             <button
@@ -279,7 +278,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="save-indicator save-indicator-mobile">
-          {{ saveStatus === 'saving' ? '正在保存...' : '已离线保存' }} · {{ charCount }} 字
+          {{ saveStatus === 'saving' ? '正在保存...' : '已保存' }} · {{ charCount }} 字
         </div>
 
         <input
@@ -295,7 +294,7 @@ onBeforeUnmount(() => {
           id="textarea-note-content"
           :value="activeNote.content"
           class="content-textarea"
-          placeholder="开始记录想法，支持离线自动保存..."
+          placeholder="开始记录想法，内容会自动保存..."
           @input="updateActiveContent(($event.target as HTMLTextAreaElement).value)"
         />
       </template>
@@ -408,7 +407,7 @@ button {
   flex-shrink: 0;
 }
 
-.mode-badge {
+.version-badge {
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 999px;
@@ -416,6 +415,8 @@ button {
   border: 1px solid var(--n-border);
   color: var(--n-muted);
   white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -729,12 +730,6 @@ button {
 
   .btn-ghost {
     padding: 5px 8px;
-  }
-}
-
-@media (max-width: 360px) {
-  .mode-badge {
-    display: none;
   }
 }
 </style>

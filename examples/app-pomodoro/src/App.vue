@@ -19,6 +19,7 @@ const PRESETS: Record<TimerMode, { label: string; minutes: number }> = {
 }
 
 const mortix = createMortixApp({ appId: 'focus-timer' })
+const appVersion = __APP_VERSION__
 
 const theme = ref<ResolvedTheme>('light')
 const currentMode = ref<TimerMode>('focus')
@@ -193,9 +194,7 @@ onBeforeUnmount(() => {
           <span class="brand-dot" />
           <strong>番茄专注</strong>
         </div>
-        <span class="mode-pill">
-          {{ mortix.mode === 'embedded' ? 'Mortix 容器' : '独立离线 PWA' }}
-        </span>
+        <span class="version-pill">v{{ appVersion }}</span>
       </header>
 
       <div class="preset-tabs" role="tablist">
@@ -300,7 +299,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="sessions.length === 0" class="history-empty">
-        完成一次计时后，记录会自动保存到本地离线数据库。
+        完成一次计时后，记录会自动保存在本地。
       </div>
       <ul v-else class="session-list">
         <li v-for="item in sessions.slice(0, 8)" :key="item.id" class="session-row">
@@ -410,7 +409,7 @@ button {
   flex-shrink: 0;
 }
 
-.mode-pill {
+.version-pill {
   font-size: 11px;
   padding: 3px 9px;
   border-radius: 999px;
@@ -418,6 +417,7 @@ button {
   color: var(--p-muted);
   flex-shrink: 0;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .preset-tabs {
