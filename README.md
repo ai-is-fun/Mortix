@@ -148,6 +148,8 @@ npx wrangler deploy
 ```
 
 > **提示**：默认内置的 `/store/registry.json` 已带 CORS 响应头，部署后即可直接在线体验浏览商店、安装应用、独立 PWA 桌面安装、断网离线运行与卸载。后续若将应用商店拆为独立域名，只需在部署宿主壳时设置环境变量 `VITE_DEFAULT_REGISTRY_URL=https://你的商店域名/registry.json` 即可。
+>
+> **重要（HTTPS 要求）**：由于浏览器安全规范将 Cache Storage（`caches`）与 Service Worker 限制在 **安全上下文（Secure Context）** 中（即 `https://` 或本机 `http://localhost`），**线上部署版本必须通过 `https://` 访问**，否则应用安装与离线托管将无法使用。绑定自定义域名时，请在 Cloudflare 开启 **Always Use HTTPS**；若自建服务器托管，请通过 Nginx / Caddy 等反向代理配置有效 TLS 证书并跳转 HTTPS。
 
 ---
 

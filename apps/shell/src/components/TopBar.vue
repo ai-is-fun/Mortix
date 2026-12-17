@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ThemeMode } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
-import { canInstallShell, isOnline, promptInstallShell, swReady } from '../core/pwa.js'
+import {
+  canInstallShell,
+  isOnline,
+  promptInstallShell,
+  runtimeCapabilities,
+  swReady,
+} from '../core/pwa.js'
 import { pushToast } from '../core/toasts.js'
 
 export type ShellTab = 'launcher' | 'store'
@@ -24,6 +31,28 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
 ]
 
 const logoSrc = withBase('favicon.svg')
+
+const statusPill = computed(() => {
+  if (!isOnline.value) {
+    return {
+      cls: 'offline',
+      label: '离线模式',
+      title: '当前处于离线状态',
+    }
+  }
+  if (!runtimeCapabilities.value.ok) {
+    return {
+      cls: 'warning',
+      label: runtimeCapabilities.value.issueCode === 'insecure-context' ? '需 HTTPS' : '离线不可用',
+      title: runtimeCapabilities.value.title,
+    }
+  }
+  return {
+    cls: 'online',
+    label: swReady.value ? '离线就绪' : '在线',
+    title: swReady.value ? 'Service Worker 与本地缓存已就绪' : '正在初始化离线运行时',
+  }
+})
 
 async function handleInstallShell() {
   const outcome = await promptInstallShell()
@@ -48,9 +77,9 @@ function cycleTheme(current: ThemeMode) {
         <img :src="logoSrc" alt="Mortix" class="brand-logo" width="28" height="28" />
         <div class="brand-text">
           <span class="brand-name">Mortix</span>
-          <span class="status-pill" :class="isOnline ? 'online' : 'offline'">
+          <span class="status-pill" :class="statusPill.cls" :title="statusPill.title">
             <span class="dot" />
-            {{ isOnline ? (swReady ? '离线就绪' : '在线') : '离线模式' }}
+            {{ statusPill.label }}
           </span>
         </div>
       </div>
@@ -166,6 +195,15 @@ function cycleTheme(current: ThemeMode) {
 }
 
 .status-pill.offline .dot {
+  background: var(--warning);
+}
+
+.status-pill.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.status-pill.warning .dot {
   background: var(--warning);
 }
 

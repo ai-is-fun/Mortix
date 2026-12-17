@@ -9,7 +9,7 @@ import {
 } from './core/db.js'
 import { createHostBridge } from './core/host-bridge.js'
 import { checkAppUpdate, installOrUpdateApp, uninstallApp } from './core/installer.js'
-import { initPwa } from './core/pwa.js'
+import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
 import AppLauncher from './components/AppLauncher.vue'
@@ -59,12 +59,14 @@ function syncUrlWithApp(appId: string | null) {
 }
 
 async function openApp(app: InstalledAppRecord) {
-  if ('serviceWorker' in navigator) {
-    try {
-      await navigator.serviceWorker.ready
-    } catch {
-      // continue
-    }
+  if (!runtimeCapabilities.value.ok) {
+    pushToast(runtimeCapabilities.value.message, 'error', 5500)
+    return
+  }
+  await waitForServiceWorkerReady()
+  if (!runtimeCapabilities.value.ok) {
+    pushToast(runtimeCapabilities.value.message, 'error', 5500)
+    return
   }
   activeApp.value = app
   syncUrlWithApp(app.id)
@@ -124,7 +126,8 @@ async function confirmUninstall(clearData: boolean) {
     )
     uninstallTarget.value = null
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '卸载失败', 'error')
+    console.error('[Mortix] 卸载应用失败:', err)
+    pushToast(err instanceof Error ? err.message : '卸载失败', 'error', 5500)
   } finally {
     uninstalling.value = false
   }
@@ -184,6 +187,26 @@ onBeforeUnmount(() => {
     />
 
     <main class="shell-main">
+      <div
+        v-if="!runtimeCapabilities.ok"
+        id="runtime-warning-banner"
+        class="runtime-banner"
+        role="alert"
+      >
+        <div class="runtime-banner-body">
+          <strong class="runtime-banner-title">{{ runtimeCapabilities.title }}</strong>
+          <p class="runtime-banner-desc">{{ runtimeCapabilities.message }}</p>
+        </div>
+        <a
+          v-if="runtimeCapabilities.httpsUpgradeUrl"
+          id="btn-upgrade-https"
+          class="btn btn-sm btn-primary"
+          :href="runtimeCapabilities.httpsUpgradeUrl"
+        >
+          改用 HTTPS 打开
+        </a>
+      </div>
+
       <AppLauncher
         v-if="activeTab === 'launcher'"
         :apps="installedApps"
@@ -206,19 +229,57 @@ onBeforeUnmount(() => {
     </main>
   </div>
 
-  <InstallGuideModal
-    v-if="installGuideApp"
-    :app="installGuideApp"
-    @close="installGuideApp = null"
-  />
+  <Teleport to="body">
+    <InstallGuideModal
+      v-if="installGuideApp"
+      :app="installGuideApp"
+      @close="installGuideApp = null"
+    />
 
-  <UninstallModal
-    v-if="uninstallTarget"
-    :app="uninstallTarget"
-    :busy="uninstalling"
-    @cancel="uninstallTarget = null"
-    @confirm="confirmUninstall"
-  />
+    <UninstallModal
+      v-if="uninstallTarget"
+      :app="uninstallTarget"
+      :busy="uninstalling"
+      @cancel="uninstallTarget = null"
+      @confirm="confirmUninstall"
+    />
+  </Teleport>
 
   <ToastStack />
 </template>
+
+<style scoped>
+.runtime-banner {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.runtime-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.runtime-banner-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--warning);
+}
+
+.runtime-banner-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+</style>

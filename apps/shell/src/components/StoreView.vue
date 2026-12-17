@@ -94,7 +94,7 @@ async function handleInstallFromUrl(targetUrl: string, key: string) {
     emit('installed', record)
   } catch (err) {
     const msg = err instanceof Error ? err.message : '安装失败'
-    pushToast(msg, 'error')
+    pushToast(msg, 'error', 5500)
     if (key === 'manual') {
       previewError.value = msg
     }

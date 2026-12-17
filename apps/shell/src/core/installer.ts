@@ -10,6 +10,12 @@ import {
 } from '@mortix/sdk'
 import { getAppRouteBase, withBase } from './base-url.js'
 import { deleteInstalledApp, getInstalledApp, putInstalledApp } from './db.js'
+import { swError } from './pwa.js'
+import {
+  detectRuntimeCapabilities,
+  formatCacheStorageError,
+  getCacheStorage,
+} from './runtime.js'
 
 export interface ManifestPreview {
   manifestUrl: string
@@ -28,6 +34,20 @@ interface DownloadedAsset {
   relPath: string
   buffer: ArrayBuffer
   contentType: string
+}
+
+export function assertInstallRuntimeReady(): CacheStorage {
+  const cap = detectRuntimeCapabilities({ swError: swError.value })
+  if (!cap.ok) {
+    throw new Error(cap.message)
+  }
+  const cacheStorage = getCacheStorage()
+  if (!cacheStorage) {
+    throw new Error(
+      '当前浏览器环境不可用 Cache Storage API，无法缓存安装应用。请确保通过 HTTPS 访问，并使用标准浏览器（非无痕模式）。',
+    )
+  }
+  return cacheStorage
 }
 
 export async function fetchManifestPreview(rawUrl: string): Promise<ManifestPreview> {
@@ -144,6 +164,7 @@ export async function installOrUpdateApp(
   rawUrl: string,
   onProgress?: (progress: InstallProgress) => void,
 ): Promise<InstalledAppRecord> {
+  const cacheStorage = assertInstallRuntimeReady()
   onProgress?.({ phase: 'manifest', loaded: 0, total: 1 })
   const { manifestUrl, manifest } = await fetchManifestPreview(rawUrl)
 
@@ -213,24 +234,28 @@ export async function installOrUpdateApp(
   onProgress?.({ phase: 'caching', loaded: totalCount, total: totalCount })
 
   const cacheName = `${MORTIX_APP_CACHE_PREFIX}${manifest.id}`
-  await caches.delete(cacheName)
-  const cache = await caches.open(cacheName)
-
   let totalBytes = 0
-  await Promise.all(
-    downloaded.map(async (asset) => {
-      totalBytes += asset.buffer.byteLength
-      const cacheKey = `${getAppRouteBase(manifest.id)}${asset.relPath}`
-      const res = new Response(asset.buffer, {
-        status: 200,
-        headers: {
-          'Content-Type': asset.contentType,
-          'Content-Length': String(asset.buffer.byteLength),
-        },
-      })
-      await cache.put(cacheKey, res)
-    }),
-  )
+  try {
+    await cacheStorage.delete(cacheName)
+    const cache = await cacheStorage.open(cacheName)
+
+    await Promise.all(
+      downloaded.map(async (asset) => {
+        totalBytes += asset.buffer.byteLength
+        const cacheKey = `${getAppRouteBase(manifest.id)}${asset.relPath}`
+        const res = new Response(asset.buffer, {
+          status: 200,
+          headers: {
+            'Content-Type': asset.contentType,
+            'Content-Length': String(asset.buffer.byteLength),
+          },
+        })
+        await cache.put(cacheKey, res)
+      }),
+    )
+  } catch (err) {
+    throw formatCacheStorageError(err)
+  }
 
   onProgress?.({ phase: 'saving', loaded: totalCount, total: totalCount })
   const existing = await getInstalledApp(manifest.id)
@@ -267,11 +292,37 @@ export async function checkAppUpdate(app: InstalledAppRecord): Promise<{
   }
 }
 
+export async function deleteAppCacheBestEffort(
+  appId: string,
+  timeoutMs = 5000,
+): Promise<void> {
+  const cacheStorage = getCacheStorage()
+  if (!cacheStorage) return
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const deletion = cacheStorage
+      .delete(`${MORTIX_APP_CACHE_PREFIX}${appId}`)
+      .then(() => undefined)
+      .catch(() => undefined)
+    await Promise.race([
+      deletion,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } catch {
+    // Ignore cache deletion error if Cache Storage is restricted; still clean up metadata
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export async function uninstallApp(
   appId: string,
   options: { clearData: boolean },
 ): Promise<void> {
-  await caches.delete(`${MORTIX_APP_CACHE_PREFIX}${appId}`)
+  await deleteAppCacheBestEffort(appId)
   await deleteInstalledApp(appId)
   if (options.clearData) {
     await idbClearApp(appId)

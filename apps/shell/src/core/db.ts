@@ -44,6 +44,9 @@ export function openMetaDb(): Promise<IDBDatabase> {
           db.close()
           dbPromise = null
         }
+        db.onclose = () => {
+          dbPromise = null
+        }
         resolve(db)
       }
       req.onerror = () => {
@@ -86,6 +89,7 @@ export async function putInstalledApp(record: InstalledAppRecord): Promise<void>
     tx.objectStore('apps').put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('保存应用记录失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('保存应用记录事务已中止'))
   })
 }
 
@@ -96,6 +100,7 @@ export async function deleteInstalledApp(id: string): Promise<void> {
     tx.objectStore('apps').delete(id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('删除应用记录失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('删除应用记录事务已中止'))
   })
 }
 
@@ -120,6 +125,7 @@ export async function saveRegistry(record: RegistryRecord): Promise<void> {
     tx.objectStore('registries').put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('保存商店源失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('保存商店源事务已中止'))
   })
 }
 
@@ -130,6 +136,7 @@ export async function deleteRegistry(url: string): Promise<void> {
     tx.objectStore('registries').delete(url)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('删除商店源失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('删除商店源事务已中止'))
   })
 }
 
@@ -197,5 +204,6 @@ export async function setSetting<T = unknown>(key: string, value: T): Promise<vo
     tx.objectStore('settings').put({ key, value })
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('保存设置失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('保存设置事务已中止'))
   })
 }

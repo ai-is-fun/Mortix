@@ -32,6 +32,9 @@ function openDataDb(): Promise<IDBDatabase> {
           db.close()
           dbPromise = null
         }
+        db.onclose = () => {
+          dbPromise = null
+        }
         resolve(db)
       }
       request.onerror = () => {
@@ -76,6 +79,7 @@ export async function idbSet<T = unknown>(appId: string, key: string, value: T):
     store.put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('保存应用数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('保存应用数据事务已中止'))
   })
 }
 
@@ -87,6 +91,7 @@ export async function idbRemove(appId: string, key: string): Promise<void> {
     store.delete(makeCompoundKey(appId, key))
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('删除应用数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('删除应用数据事务已中止'))
   })
 }
 
@@ -119,8 +124,10 @@ export async function idbClearApp(appId: string): Promise<void> {
         cursor.continue()
       }
     }
+    req.onerror = () => reject(req.error ?? new Error('清理应用数据失败'))
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('清理应用数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('清理应用数据事务已中止'))
   })
 }
 
