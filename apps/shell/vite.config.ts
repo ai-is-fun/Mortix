@@ -115,6 +115,28 @@ async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] 
   return acc
 }
 
+async function serve404Html(
+  htmlPath: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: (err?: unknown) => void,
+): Promise<void> {
+  try {
+    const content = await fs.readFile(htmlPath)
+    res.statusCode = 404
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Content-Length', String(content.byteLength))
+    if (req.method === 'HEAD') {
+      res.end()
+    } else {
+      res.end(content)
+    }
+  } catch (err) {
+    next(err)
+  }
+}
+
 function mortixShellSwPlugin(): Plugin {
   const swEntry = path.resolve(shellRoot, 'src/sw/sw.ts')
   let outDir = path.resolve(shellRoot, 'dist')
@@ -172,6 +194,18 @@ function mortixShellSwPlugin(): Plugin {
           return
         }
 
+        if (pathname === '/p' || pathname === '/p/') {
+          res.statusCode = 302
+          res.setHeader('Location', `/shell/${qs}`)
+          res.end()
+          return
+        }
+
+        if (pathname.startsWith('/p/')) {
+          await serve404Html(path.join(shellRoot, 'public', '404.html'), req, res, next)
+          return
+        }
+
         if (
           pathname === '/shell/favicon.svg' ||
           pathname === '/shell/shell-manifest.webmanifest' ||
@@ -202,6 +236,19 @@ function mortixShellSwPlugin(): Plugin {
           res.end()
           return
         }
+
+        if (pathname === '/p' || pathname === '/p/') {
+          res.statusCode = 302
+          res.setHeader('Location', `/shell/${qs}`)
+          res.end()
+          return
+        }
+
+        if (pathname.startsWith('/p/')) {
+          await serve404Html(path.join(outDir, '404.html'), req, res, next)
+          return
+        }
+
         next()
       })
     },
@@ -220,7 +267,13 @@ function mortixShellSwPlugin(): Plugin {
       await fs.writeFile(shellIndexPath, shellHtml, 'utf8')
 
       const files = (await collectPrecacheFiles(outDir, outDir)).sort()
-      const precacheUrls = Array.from(new Set(['', 'shell/', ...files]))
+      const precacheUrls = Array.from(
+        new Set([
+          '',
+          'shell/',
+          ...files.filter((rel) => rel !== 'index.html' && rel !== 'shell/index.html'),
+        ]),
+      )
 
       const hash = createHash('sha256')
       for (const rel of files) {

@@ -1,11 +1,9 @@
 /// <reference lib="webworker" />
 import {
   MORTIX_APP_CACHE_PREFIX,
-  MORTIX_META_DB,
-  MORTIX_META_DB_VERSION,
   MORTIX_SHELL_CACHE_PREFIX,
-  type InstalledAppRecord,
 } from '@mortix/sdk'
+import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
 import {
   buildAppWebManifest,
   buildPwaHelperScript,
@@ -13,6 +11,7 @@ import {
   injectPwaHeadTags,
   normalizeBasePath,
   parseAppRoute,
+  renderCacheMissingPage,
   renderUninstalledPage,
   resolveAppAssetUrl,
 } from './virtual-host.js'
@@ -34,45 +33,30 @@ function scopeResolve(relPath: string): string {
   return new URL(clean, SCOPE_URL).toString()
 }
 
-function readInstalledApp(appId: string): Promise<InstalledAppRecord | undefined> {
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(MORTIX_META_DB, MORTIX_META_DB_VERSION)
-      req.onupgradeneeded = () => {
-        const db = req.result
-        if (!db.objectStoreNames.contains('apps')) {
-          db.createObjectStore('apps', { keyPath: 'id' })
-        }
-        if (!db.objectStoreNames.contains('registries')) {
-          db.createObjectStore('registries', { keyPath: 'url' })
-        }
-        if (!db.objectStoreNames.contains('settings')) {
-          db.createObjectStore('settings', { keyPath: 'key' })
-        }
+async function precacheShellAssets(cache: Cache): Promise<void> {
+  await Promise.all(
+    PRECACHE_RELS.map(async (rel) => {
+      const targetUrl = scopeResolve(rel)
+      const res = await fetch(new Request(targetUrl, { cache: 'reload' }))
+      if (!res.ok) {
+        throw new Error(`Failed to precache "${rel}" (HTTP ${res.status})`)
       }
-      req.onsuccess = () => {
-        const db = req.result
-        if (!db.objectStoreNames.contains('apps')) {
-          db.close()
-          resolve(undefined)
-          return
-        }
-        const tx = db.transaction('apps', 'readonly')
-        const getReq = tx.objectStore('apps').get(appId)
-        getReq.onsuccess = () => {
-          db.close()
-          resolve(getReq.result as InstalledAppRecord | undefined)
-        }
-        getReq.onerror = () => {
-          db.close()
-          resolve(undefined)
-        }
+      const clean = await toCleanResponse(res)
+      if (rel === '') {
+        await Promise.all([
+          cache.put(targetUrl, clean.clone()),
+          cache.put(scopeResolve('index.html'), clean),
+        ])
+      } else if (rel === 'shell/') {
+        await Promise.all([
+          cache.put(targetUrl, clean.clone()),
+          cache.put(scopeResolve('shell/index.html'), clean),
+        ])
+      } else {
+        await cache.put(targetUrl, clean)
       }
-      req.onerror = () => resolve(undefined)
-    } catch {
-      resolve(undefined)
-    }
-  })
+    }),
+  )
 }
 
 sw.addEventListener('install', (event: ExtendableEvent) => {
@@ -80,7 +64,7 @@ sw.addEventListener('install', (event: ExtendableEvent) => {
     (async () => {
       if (PRECACHE_RELS.length > 0) {
         const cache = await caches.open(SHELL_CACHE_NAME)
-        await cache.addAll(PRECACHE_RELS.map((rel) => scopeResolve(rel)))
+        await precacheShellAssets(cache)
       }
       await sw.skipWaiting()
     })(),
@@ -126,10 +110,74 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
     return Response.redirect(redirectUrl, 302)
   }
 
-  const record = await readInstalledApp(parsed.appId)
-  if (!record) {
-    if (request.mode === 'navigate' || parsed.relPath === '' || parsed.relPath.endsWith('.html')) {
-      return new Response(renderUninstalledPage(parsed.appId, SCOPE_PATH), {
+  try {
+    const resolved = await resolveInstalledApp(parsed.appId, SCOPE_PATH)
+    if (resolved.status === 'missing') {
+      if (request.mode === 'navigate' || parsed.relPath === '' || parsed.relPath.endsWith('.html')) {
+        return new Response(renderUninstalledPage(parsed.appId, SCOPE_PATH), {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+      return new Response('App not installed', { status: 404 })
+    }
+
+    const record = resolved.record
+
+    if (parsed.relPath === 'manifest.webmanifest') {
+      return new Response(JSON.stringify(buildAppWebManifest(record, SCOPE_PATH), null, 2), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+
+    if (parsed.relPath === '_mortix_pwa_helper.js') {
+      return new Response(buildPwaHelperScript(record, SCOPE_PATH), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+
+    const cache = await caches.open(`${MORTIX_APP_CACHE_PREFIX}${parsed.appId}`)
+    const targetRel = parsed.relPath === '' ? record.manifest.entry : parsed.relPath
+    let cached = await cache.match(resolveAppAssetUrl(parsed.appId, targetRel, SCOPE_PATH))
+
+    let isEntryRequest = targetRel === record.manifest.entry
+    if (!cached && request.mode === 'navigate') {
+      cached = await cache.match(resolveAppAssetUrl(parsed.appId, record.manifest.entry, SCOPE_PATH))
+      isEntryRequest = true
+    }
+
+    if (!cached) {
+      if (request.mode === 'navigate' || parsed.relPath === '') {
+        return new Response(renderCacheMissingPage(record, SCOPE_PATH), {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+      return new Response(`Offline asset not found: ${targetRel}`, {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      })
+    }
+
+    const contentType = cached.headers.get('Content-Type') ?? ''
+    if (isEntryRequest || contentType.toLowerCase().includes('text/html')) {
+      const rawHtml = await cached.text()
+      const patchedHtml = injectPwaHeadTags(rawHtml, record, SCOPE_PATH)
+      return new Response(patchedHtml, {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
@@ -137,60 +185,17 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
         },
       })
     }
-    return new Response('App not installed', { status: 404 })
-  }
 
-  if (parsed.relPath === 'manifest.webmanifest') {
-    return new Response(JSON.stringify(buildAppWebManifest(record, SCOPE_PATH), null, 2), {
-      status: 200,
+    return cached
+  } catch {
+    return new Response('Mortix offline app container unavailable', {
+      status: 503,
       headers: {
-        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store',
       },
     })
   }
-
-  if (parsed.relPath === '_mortix_pwa_helper.js') {
-    return new Response(buildPwaHelperScript(record, SCOPE_PATH), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/javascript; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    })
-  }
-
-  const cache = await caches.open(`${MORTIX_APP_CACHE_PREFIX}${parsed.appId}`)
-  const targetRel = parsed.relPath === '' ? record.manifest.entry : parsed.relPath
-  let cached = await cache.match(resolveAppAssetUrl(parsed.appId, targetRel, SCOPE_PATH))
-
-  let isEntryRequest = targetRel === record.manifest.entry
-  if (!cached && request.mode === 'navigate') {
-    cached = await cache.match(resolveAppAssetUrl(parsed.appId, record.manifest.entry, SCOPE_PATH))
-    isEntryRequest = true
-  }
-
-  if (!cached) {
-    return new Response(`Offline asset not found: ${targetRel}`, {
-      status: 404,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    })
-  }
-
-  const contentType = cached.headers.get('Content-Type') ?? ''
-  if (isEntryRequest || contentType.toLowerCase().includes('text/html')) {
-    const rawHtml = await cached.text()
-    const patchedHtml = injectPwaHeadTags(rawHtml, record, SCOPE_PATH)
-    return new Response(patchedHtml, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    })
-  }
-
-  return cached
 }
 
 async function handleShellRequest(request: Request, url: URL, relPath: string): Promise<Response> {
@@ -205,7 +210,7 @@ async function handleShellRequest(request: Request, url: URL, relPath: string): 
     } catch {
       const cache = await caches.open(SHELL_CACHE_NAME)
       const cached = await cache.match(request)
-      if (cached) return cached
+      if (cached) return toCleanResponse(cached)
       throw new Error('Offline in dev mode')
     }
   }
@@ -224,7 +229,7 @@ async function handleShellRequest(request: Request, url: URL, relPath: string): 
     if (cached) return cached
     const networkRes = await fetch(request)
     if (networkRes.ok) {
-      await cache.put(cacheUrl, networkRes.clone())
+      await cache.put(cacheUrl, await toCleanResponse(networkRes.clone()))
     }
     return networkRes
   }
@@ -234,19 +239,29 @@ async function handleShellRequest(request: Request, url: URL, relPath: string): 
     const networkRes = await fetch(request)
     if (networkRes.ok) {
       if (relPath === '' || relPath === 'index.html') {
-        await cache.put(scopeResolve('index.html'), networkRes.clone())
+        const clean = await toCleanResponse(networkRes.clone())
+        await Promise.all([
+          cache.put(scopeResolve(''), clean.clone()),
+          cache.put(scopeResolve('index.html'), clean),
+        ])
       } else if (relPath === 'shell/' || relPath === 'shell/index.html') {
-        await cache.put(scopeResolve('shell/index.html'), networkRes.clone())
+        const clean = await toCleanResponse(networkRes.clone())
+        await Promise.all([
+          cache.put(scopeResolve('shell/'), clean.clone()),
+          cache.put(scopeResolve('shell/index.html'), clean),
+        ])
       }
     }
     return networkRes
   } catch {
     const directMatch = await cache.match(scopeResolve(relPath))
-    if (directMatch) return directMatch
+    if (directMatch) return toCleanResponse(directMatch)
     if (request.mode === 'navigate' || relPath === '' || relPath.startsWith('shell/')) {
-      const fallbackRel = relPath.startsWith('shell/') ? 'shell/index.html' : 'index.html'
-      const fallback = await cache.match(scopeResolve(fallbackRel))
-      if (fallback) return fallback
+      const fallbackRel = relPath.startsWith('shell/') ? 'shell/' : ''
+      const fallback =
+        (await cache.match(scopeResolve(fallbackRel))) ||
+        (await cache.match(scopeResolve(relPath.startsWith('shell/') ? 'shell/index.html' : 'index.html')))
+      if (fallback) return toCleanResponse(fallback)
     }
     return new Response('Mortix offline resource unavailable', {
       status: 503,

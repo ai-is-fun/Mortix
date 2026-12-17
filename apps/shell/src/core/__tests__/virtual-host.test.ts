@@ -3,9 +3,11 @@ import type { InstalledAppRecord } from '@mortix/sdk'
 import { getMortixBasePath } from '../base-url.js'
 import {
   buildAppWebManifest,
+  buildLegacyFallbackRecord,
   buildPwaHelperScript,
   injectPwaHeadTags,
   parseAppRoute,
+  renderCacheMissingPage,
   renderUninstalledPage,
 } from '../../sw/virtual-host.js'
 
@@ -130,4 +132,45 @@ describe('SW virtual-host helpers', () => {
     expect(script).toContain('@media (max-width: 540px)')
     expect(script).toContain('env(safe-area-inset-bottom')
   })
+
+  it('registers SW keep-alive and resets recovery counter before standalone early return', () => {
+    const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/')
+    const standaloneReturnIdx = script.indexOf('if (isStandalone) return;')
+    const resetIdx = script.indexOf('mortix:sw-recover:')
+    const registerIdx = script.indexOf('.serviceWorker.register(')
+
+    expect(standaloneReturnIdx).toBeGreaterThan(-1)
+    expect(resetIdx).toBeGreaterThan(-1)
+    expect(registerIdx).toBeGreaterThan(-1)
+    expect(resetIdx).toBeLessThan(standaloneReturnIdx)
+    expect(registerIdx).toBeLessThan(standaloneReturnIdx)
+    expect(script).toContain('"/proxy/4173/"')
+    expect(script).toContain('swBase + \'sw.js\'')
+  })
+
+  it('renders cache-missing fallback page safely with app info and shell link', () => {
+    const badRecord: InstalledAppRecord = {
+      ...sampleRecord,
+      manifest: {
+        ...sampleRecord.manifest,
+        name: 'Test<script>alert(1)</script>',
+        version: '0.1.0<img src=x>',
+      },
+    }
+    const html = renderCacheMissingPage(badRecord, '/proxy/4173/')
+    expect(html).toContain('离线资源缓存已缺失')
+    expect(html).not.toContain('<script>alert(1)</script>')
+    expect(html).toContain('Test&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(html).toContain('v0.1.0&lt;img src=x&gt;')
+    expect(html).toContain('href="/proxy/4173/shell/"')
+  })
+
+  it('builds a valid minimal fallback record for legacy cached apps', () => {
+    const legacy = buildLegacyFallbackRecord('quick-notes')
+    expect(legacy.id).toBe('quick-notes')
+    expect(legacy.manifest.id).toBe('quick-notes')
+    expect(legacy.manifest.entry).toBe('index.html')
+    expect(legacy.manifest.files).toContain('index.html')
+  })
 })
+

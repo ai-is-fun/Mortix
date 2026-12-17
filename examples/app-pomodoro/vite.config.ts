@@ -10,7 +10,7 @@ export default defineConfig({
       id: 'focus-timer',
       name: '番茄专注',
       shortName: '番茄专注',
-      version: '0.2.0',
+      version: '0.3.0',
       description: '极简离线专注计时器，提供环形倒计时、提示音与每日专注记录。',
       author: 'Mortix',
       themeColor: '#dc2626',

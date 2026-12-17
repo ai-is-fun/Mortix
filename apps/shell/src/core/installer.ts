@@ -16,6 +16,7 @@ import {
   formatCacheStorageError,
   getCacheStorage,
 } from './runtime.js'
+import { MORTIX_APP_META_FILE } from '../sw/virtual-host.js'
 
 export interface ManifestPreview {
   manifestUrl: string
@@ -231,33 +232,7 @@ export async function installOrUpdateApp(
     }
   }
 
-  onProgress?.({ phase: 'caching', loaded: totalCount, total: totalCount })
-
-  const cacheName = `${MORTIX_APP_CACHE_PREFIX}${manifest.id}`
-  let totalBytes = 0
-  try {
-    await cacheStorage.delete(cacheName)
-    const cache = await cacheStorage.open(cacheName)
-
-    await Promise.all(
-      downloaded.map(async (asset) => {
-        totalBytes += asset.buffer.byteLength
-        const cacheKey = `${getAppRouteBase(manifest.id)}${asset.relPath}`
-        const res = new Response(asset.buffer, {
-          status: 200,
-          headers: {
-            'Content-Type': asset.contentType,
-            'Content-Length': String(asset.buffer.byteLength),
-          },
-        })
-        await cache.put(cacheKey, res)
-      }),
-    )
-  } catch (err) {
-    throw formatCacheStorageError(err)
-  }
-
-  onProgress?.({ phase: 'saving', loaded: totalCount, total: totalCount })
+  const totalBytes = downloaded.reduce((sum, asset) => sum + asset.buffer.byteLength, 0)
   const existing = await getInstalledApp(manifest.id)
   const now = Date.now()
   const record: InstalledAppRecord = {
@@ -271,7 +246,77 @@ export async function installOrUpdateApp(
       generatedIcons.icon192 || generatedIcons.icon512 ? generatedIcons : undefined,
   }
 
+  onProgress?.({ phase: 'caching', loaded: totalCount, total: totalCount })
+
+  const cacheName = `${MORTIX_APP_CACHE_PREFIX}${manifest.id}`
+  const routeBase = getAppRouteBase(manifest.id)
+  const expectedPaths = new Set<string>()
+  let cache: Cache
+
+  try {
+    cache = await cacheStorage.open(cacheName)
+
+    const putAsset = async (asset: DownloadedAsset) => {
+      const cacheKey = `${routeBase}${asset.relPath}`
+      expectedPaths.add(cacheKey)
+      const res = new Response(asset.buffer, {
+        status: 200,
+        headers: {
+          'Content-Type': asset.contentType,
+          'Content-Length': String(asset.buffer.byteLength),
+        },
+      })
+      await cache.put(cacheKey, res)
+    }
+
+    const nonEntryAssets = downloaded.filter((a) => a.relPath !== manifest.entry)
+    const entryAssets = downloaded.filter((a) => a.relPath === manifest.entry)
+
+    await Promise.all(nonEntryAssets.map(putAsset))
+
+    const metaKey = `${routeBase}${MORTIX_APP_META_FILE}`
+    expectedPaths.add(metaKey)
+    const metaJson = JSON.stringify(record)
+    const metaRes = new Response(metaJson, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': String(new TextEncoder().encode(metaJson).byteLength),
+      },
+    })
+
+    await Promise.all([
+      ...entryAssets.map(putAsset),
+      cache.put(metaKey, metaRes),
+    ])
+  } catch (err) {
+    throw formatCacheStorageError(err)
+  }
+
+  onProgress?.({ phase: 'saving', loaded: totalCount, total: totalCount })
   await putInstalledApp(record)
+
+  // Prune obsolete assets only after new assets and metadata are safely committed
+  try {
+    const cachedRequests = await cache.keys()
+    await Promise.all(
+      cachedRequests.map((req) => {
+        let pathname = req.url
+        try {
+          pathname = new URL(req.url, 'http://localhost').pathname
+        } catch {
+          pathname = req.url.split('?')[0]?.split('#')[0] ?? req.url
+        }
+        if (!expectedPaths.has(pathname)) {
+          return cache.delete(req)
+        }
+        return Promise.resolve(false)
+      }),
+    )
+  } catch {
+    // Best-effort cleanup; ignore pruning errors once update succeeded
+  }
+
   onProgress?.({ phase: 'done', loaded: totalCount, total: totalCount })
   return record
 }

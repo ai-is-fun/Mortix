@@ -9,6 +9,31 @@ export interface ParsedAppRoute {
 
 const APP_ROUTE_RE = /^p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/
 
+export const MORTIX_APP_META_FILE = '_mortix_app_meta.json'
+
+export function buildLegacyFallbackRecord(
+  appId: string,
+  entry = 'index.html',
+): InstalledAppRecord {
+  return {
+    id: appId,
+    manifest: {
+      schemaVersion: 1,
+      id: appId,
+      name: appId,
+      version: 'local',
+      description: '',
+      entry,
+      icons: [],
+      files: [entry],
+    },
+    sourceUrl: '',
+    installedAt: 0,
+    updatedAt: 0,
+    totalBytes: 0,
+  }
+}
+
 export function normalizeBasePath(basePath = '/'): string {
   const trimmed = basePath.trim()
   if (!trimmed || trimmed === '/') return '/'
@@ -179,11 +204,39 @@ export function injectPwaHeadTags(
 
 export function buildPwaHelperScript(record: InstalledAppRecord, basePath = '/'): string {
   const base = normalizeBasePath(basePath)
+  const appIdJson = JSON.stringify(record.id)
   const appNameJson = JSON.stringify(record.manifest.name)
+  const baseJson = JSON.stringify(base)
   const scopeJson = JSON.stringify(getAppScopePath(record.id, base))
   const shellHomeJson = JSON.stringify(`${base}shell/`)
   return `(function () {
   if (window.self !== window.top) return;
+
+  var appId = ${appIdJson};
+  var swBase = ${baseJson};
+  try {
+    if (window.sessionStorage) sessionStorage.removeItem('mortix:sw-recover:' + appId);
+  } catch (e) {}
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    try {
+      navigator.serviceWorker.register(swBase + 'sw.js', { scope: swBase }).then(function (reg) {
+        if (reg.waiting) {
+          try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+        }
+        reg.addEventListener('updatefound', function () {
+          var installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', function () {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              try { installing.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+            }
+          });
+        });
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   if (isStandalone) return;
 
@@ -404,3 +457,113 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
 </html>
 `
 }
+
+export function renderCacheMissingPage(record: InstalledAppRecord, basePath = '/'): string {
+  const base = normalizeBasePath(basePath)
+  const safeName = escapeHtml(record.manifest.name || record.id)
+  const safeVersion = escapeHtml(record.manifest.version || 'local')
+  const faviconHref = escapeHtml(`${base}favicon.svg`)
+  const shellHref = escapeHtml(`${base}shell/`)
+  return `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>离线资源缓存已缺失 - Mortix</title>
+    <link rel="icon" type="image/svg+xml" href="${faviconHref}" />
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f7f7f5;
+        color: #18181b;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #e5e5e0;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #f4f4f2;
+        color: #52525b;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #52525b;
+      }
+      code {
+        background: #f4f4f2;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #18181b;
+        overflow-wrap: anywhere;
+        word-break: break-all;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: #18181b;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .btn:hover {
+        background: #27272a;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111214; color: #f4f4f5; }
+        .card { background: #1a1c20; border-color: #2a2d34; }
+        .badge { background: #262930; color: #a1a1aa; }
+        p { color: #a1a1aa; }
+        code { background: #262930; color: #f4f4f5; }
+        .btn { background: #3b82f6; color: #ffffff; }
+        .btn:hover { background: #2563eb; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">Mortix 离线容器</div>
+      <h1>离线资源缓存已缺失</h1>
+      <p>
+        已检测到本地安装的应用「<code>${safeName}</code>」（<code>v${safeVersion}</code>），你的本地业务数据仍安全保留；但它的静态资源包可能已被系统或浏览器清理。请前往 Mortix 应用中心重新缓存后即可恢复使用。
+      </p>
+      <a class="btn" href="${shellHref}">前往 Mortix 重新缓存</a>
+    </main>
+  </body>
+</html>
+`
+}
+

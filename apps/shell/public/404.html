@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>页面未找到或应用尚未离线安装 - Mortix</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link id="mortix-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       *, *::before, *::after {
         box-sizing: border-box;
@@ -47,10 +47,38 @@
         letter-spacing: -0.02em;
       }
       p {
-        margin: 0 0 20px;
+        margin: 0 0 16px;
         font-size: 14px;
         line-height: 1.6;
         color: #52525b;
+      }
+      .error-note {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        font-size: 12px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      code {
+        background: #f4f4f2;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #18181b;
+        overflow-wrap: anywhere;
+        word-break: break-all;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 4px;
       }
       .btn {
         display: inline-flex;
@@ -58,33 +86,687 @@
         justify-content: center;
         padding: 10px 16px;
         border-radius: 10px;
+        border: none;
+        cursor: pointer;
+        font-family: inherit;
         background: #18181b;
         color: #ffffff;
         text-decoration: none;
         font-size: 14px;
         font-weight: 600;
+        touch-action: manipulation;
       }
-      .btn:hover {
+      .btn:hover:not(:disabled) {
         background: #27272a;
+      }
+      .btn:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+      }
+      .btn-secondary {
+        background: #f4f4f2;
+        color: #18181b;
+        border: 1px solid #e5e5e0;
+      }
+      .btn-secondary:hover:not(:disabled) {
+        background: #e9e9e5;
+      }
+      @media (max-width: 480px) {
+        .actions {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .btn {
+          width: 100%;
+        }
       }
       @media (prefers-color-scheme: dark) {
         body { background: #111214; color: #f4f4f5; }
         .card { background: #1a1c20; border-color: #2a2d34; }
         .badge { background: #262930; color: #a1a1aa; }
         p { color: #a1a1aa; }
+        code { background: #262930; color: #f4f4f5; }
+        .error-note {
+          background: rgba(127, 29, 29, 0.25);
+          border-color: rgba(248, 113, 113, 0.35);
+          color: #fca5a5;
+        }
         .btn { background: #3b82f6; color: #ffffff; }
-        .btn:hover { background: #2563eb; }
+        .btn:hover:not(:disabled) { background: #2563eb; }
+        .btn-secondary {
+          background: #262930;
+          color: #f4f4f5;
+          border-color: #353944;
+        }
+        .btn-secondary:hover:not(:disabled) { background: #31353e; }
       }
     </style>
   </head>
   <body>
-    <main class="card">
-      <div class="badge">Mortix</div>
-      <h1>页面未找到或应用尚未安装</h1>
-      <p>
+    <main class="card" id="mortix-card">
+      <div class="badge" id="mortix-badge">Mortix</div>
+      <h1 id="mortix-title">页面未找到或应用尚未安装</h1>
+      <p id="mortix-desc">
         当前访问的路径不存在，或者对应子应用尚未在当前浏览器中完成离线安装。请先进入 Mortix 应用中心安装应用。
       </p>
-      <a class="btn" href="/shell/">前往 Mortix 应用中心</a>
+      <div id="mortix-note" class="error-note" hidden></div>
+      <div id="mortix-actions" class="actions">
+        <a id="mortix-shell-link" class="btn" href="/shell/">前往 Mortix 应用中心</a>
+      </div>
     </main>
+
+    <script>
+      (function () {
+        var META_DB_NAME = 'mortix-meta';
+        var META_DB_VERSION = 1;
+        var APP_CACHE_PREFIX = 'mortix-app-';
+        var APP_META_FILE = '_mortix_app_meta.json';
+        var RECOVER_PREFIX = 'mortix:sw-recover:';
+        var RECOVER_WINDOW_MS = 15000;
+        var MAX_AUTO_RELOADS = 2;
+
+        var faviconEl = document.getElementById('mortix-favicon');
+        var badgeEl = document.getElementById('mortix-badge');
+        var titleEl = document.getElementById('mortix-title');
+        var descEl = document.getElementById('mortix-desc');
+        var noteEl = document.getElementById('mortix-note');
+        var actionsEl = document.getElementById('mortix-actions');
+
+        function clearNode(el) {
+          if (!el) return;
+          while (el.firstChild) {
+            el.removeChild(el.firstChild);
+          }
+        }
+
+        function setParagraphParts(parts) {
+          if (!descEl) return;
+          clearNode(descEl);
+          for (var i = 0; i < parts.length; i++) {
+            var part = parts[i];
+            if (typeof part === 'string') {
+              descEl.appendChild(document.createTextNode(part));
+            } else if (part && part.code !== undefined) {
+              var codeEl = document.createElement('code');
+              codeEl.textContent = String(part.code);
+              descEl.appendChild(codeEl);
+            }
+          }
+        }
+
+        function setNote(text) {
+          if (!noteEl) return;
+          if (!text) {
+            noteEl.hidden = true;
+            noteEl.textContent = '';
+          } else {
+            noteEl.hidden = false;
+            noteEl.textContent = text;
+          }
+        }
+
+        function setStatus(badge, title, docTitle, parts, noteText) {
+          if (badgeEl) badgeEl.textContent = badge;
+          if (titleEl) titleEl.textContent = title;
+          if (docTitle) document.title = docTitle;
+          if (parts) setParagraphParts(parts);
+          setNote(noteText || '');
+        }
+
+        function makeLink(href, label, className, id) {
+          var a = document.createElement('a');
+          a.className = className || 'btn';
+          a.setAttribute('href', href);
+          a.textContent = label;
+          if (id) a.id = id;
+          return a;
+        }
+
+        function makeButton(label, className, id, onClick) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = className || 'btn';
+          btn.textContent = label;
+          if (id) btn.id = id;
+          if (typeof onClick === 'function') {
+            btn.addEventListener('click', onClick);
+          }
+          return btn;
+        }
+
+        function setActions(nodes) {
+          if (!actionsEl) return;
+          clearNode(actionsEl);
+          for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i]) actionsEl.appendChild(nodes[i]);
+          }
+        }
+
+        function updateHeadLinks(basePath) {
+          if (faviconEl) {
+            faviconEl.setAttribute('href', basePath + 'favicon.svg');
+          }
+        }
+
+        function withTimeout(promise, ms, message) {
+          return new Promise(function (resolve, reject) {
+            var settled = false;
+            var timer = setTimeout(function () {
+              if (settled) return;
+              settled = true;
+              reject(new Error(message));
+            }, ms);
+            Promise.resolve(promise).then(
+              function (val) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(val);
+              },
+              function (err) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(err);
+              }
+            );
+          });
+        }
+
+        function probeIndexedDb(appId) {
+          return new Promise(function (resolve) {
+            if (typeof indexedDB === 'undefined' || !indexedDB || typeof indexedDB.open !== 'function') {
+              resolve({ status: 'error', record: null });
+              return;
+            }
+            var settled = false;
+            var db = null;
+            var timer = setTimeout(function () {
+              finish({ status: 'error', record: null });
+            }, 2500);
+
+            function finish(result) {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              if (db && typeof db.close === 'function') {
+                try {
+                  db.close();
+                } catch (e) {}
+              }
+              resolve(result);
+            }
+
+            try {
+              var req = indexedDB.open(META_DB_NAME, META_DB_VERSION);
+              req.onupgradeneeded = function () {
+                var upgradeDb = req.result;
+                if (!upgradeDb) return;
+                if (!upgradeDb.objectStoreNames.contains('apps')) {
+                  upgradeDb.createObjectStore('apps', { keyPath: 'id' });
+                }
+                if (!upgradeDb.objectStoreNames.contains('registries')) {
+                  upgradeDb.createObjectStore('registries', { keyPath: 'url' });
+                }
+                if (!upgradeDb.objectStoreNames.contains('settings')) {
+                  upgradeDb.createObjectStore('settings', { keyPath: 'key' });
+                }
+              };
+              req.onblocked = function () {
+                finish({ status: 'error', record: null });
+              };
+              req.onerror = function () {
+                finish({ status: 'error', record: null });
+              };
+              req.onsuccess = function () {
+                db = req.result;
+                if (!db || !db.objectStoreNames || !db.objectStoreNames.contains('apps')) {
+                  finish({ status: 'missing', record: null });
+                  return;
+                }
+                try {
+                  var tx = db.transaction('apps', 'readonly');
+                  tx.onerror = function () {
+                    finish({ status: 'error', record: null });
+                  };
+                  tx.onabort = function () {
+                    finish({ status: 'error', record: null });
+                  };
+                  var store = tx.objectStore('apps');
+                  var getReq = store.get(appId);
+                  getReq.onerror = function () {
+                    finish({ status: 'error', record: null });
+                  };
+                  getReq.onsuccess = function () {
+                    var result = getReq.result || null;
+                    finish(
+                      result
+                        ? { status: 'found', record: result }
+                        : { status: 'missing', record: null }
+                    );
+                  };
+                } catch (e) {
+                  finish({ status: 'error', record: null });
+                }
+              };
+            } catch (e) {
+              finish({ status: 'error', record: null });
+            }
+          });
+        }
+
+        function probeCacheStorage(appId, basePath) {
+          return withTimeout(
+            (async function () {
+              if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function') {
+                return { hasCache: false, record: null, error: true };
+              }
+              var cacheName = APP_CACHE_PREFIX + appId;
+              var exists = false;
+              if (typeof caches.has === 'function') {
+                exists = await caches.has(cacheName);
+              } else if (typeof caches.keys === 'function') {
+                var names = await caches.keys();
+                exists = Array.isArray(names) && names.indexOf(cacheName) !== -1;
+              }
+              if (!exists) {
+                return { hasCache: false, record: null, error: false };
+              }
+              var cache = await caches.open(cacheName);
+              var record = null;
+              try {
+                var metaUrl = basePath + 'p/' + appId + '/' + APP_META_FILE;
+                var metaRes = await cache.match(metaUrl);
+                if (metaRes && typeof metaRes.json === 'function') {
+                  var parsed = await metaRes.json();
+                  if (parsed && typeof parsed === 'object' && parsed.id === appId) {
+                    record = parsed;
+                  }
+                }
+              } catch (e) {}
+              var keys = typeof cache.keys === 'function' ? await cache.keys() : [];
+              var hasKeys = Array.isArray(keys) && keys.length > 0;
+              return { hasCache: hasKeys || Boolean(record), record: record, error: false };
+            })(),
+            2500,
+            'Cache Storage probe timeout'
+          ).catch(function () {
+            return { hasCache: false, record: null, error: true };
+          });
+        }
+
+        function readRecoverState(key) {
+          try {
+            if (typeof window.sessionStorage === 'undefined' || !window.sessionStorage) {
+              return { available: false, count: 0 };
+            }
+            var raw = window.sessionStorage.getItem(key);
+            if (!raw) return { available: true, count: 0 };
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed.count !== 'number' || typeof parsed.ts !== 'number') {
+              return { available: true, count: 0 };
+            }
+            if (Date.now() - parsed.ts > RECOVER_WINDOW_MS) {
+              return { available: true, count: 0 };
+            }
+            return { available: true, count: parsed.count };
+          } catch (e) {
+            return { available: false, count: 0 };
+          }
+        }
+
+        function writeRecoverCount(key, count) {
+          try {
+            if (typeof window.sessionStorage === 'undefined' || !window.sessionStorage) {
+              return false;
+            }
+            window.sessionStorage.setItem(
+              key,
+              JSON.stringify({ count: count, ts: Date.now() })
+            );
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function clearRecoverCount(key) {
+          try {
+            if (typeof window.sessionStorage !== 'undefined' && window.sessionStorage) {
+              window.sessionStorage.removeItem(key);
+            }
+          } catch (e) {}
+        }
+
+        function activateServiceWorker(basePath) {
+          try {
+            return withTimeout(
+              navigator.serviceWorker.register(basePath + 'sw.js', { scope: basePath }),
+              5000,
+              'Service Worker 注册超时'
+            ).then(function (reg) {
+            if (reg.waiting && typeof reg.waiting.postMessage === 'function') {
+              try {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              } catch (e) {}
+            }
+
+            function hookInstalling(worker) {
+              if (!worker || typeof worker.addEventListener !== 'function') return;
+              worker.addEventListener('statechange', function () {
+                if (worker.state === 'installed' && typeof worker.postMessage === 'function') {
+                  try {
+                    worker.postMessage({ type: 'SKIP_WAITING' });
+                  } catch (e) {}
+                }
+              });
+            }
+
+            if (reg.installing) {
+              hookInstalling(reg.installing);
+            }
+            if (typeof reg.addEventListener === 'function') {
+              reg.addEventListener('updatefound', function () {
+                if (reg.installing) hookInstalling(reg.installing);
+              });
+            }
+
+            if (reg.active && !reg.installing && !reg.waiting) {
+              return true;
+            }
+
+            return new Promise(function (resolve) {
+              var settled = false;
+              var timer = setTimeout(function () {
+                finish(Boolean(navigator.serviceWorker.controller || reg.active));
+              }, 4000);
+
+              function finish(ok) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (typeof navigator.serviceWorker.removeEventListener === 'function') {
+                  navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+                }
+                resolve(ok);
+              }
+
+              function onControllerChange() {
+                if (navigator.serviceWorker.controller) {
+                  finish(true);
+                }
+              }
+
+              if (typeof navigator.serviceWorker.addEventListener === 'function') {
+                navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+              }
+
+              function watchWorker(worker) {
+                if (!worker) return;
+                if (worker.state === 'activated') {
+                  finish(true);
+                  return;
+                }
+                if (typeof worker.addEventListener === 'function') {
+                  worker.addEventListener('statechange', function () {
+                    if (
+                      worker.state === 'activated' ||
+                      (reg.active && reg.active.state === 'activated')
+                    ) {
+                      finish(true);
+                    } else if (worker.state === 'redundant' && reg.active) {
+                      finish(true);
+                    }
+                  });
+                }
+              }
+
+              watchWorker(reg.active);
+              watchWorker(reg.waiting);
+              watchWorker(reg.installing);
+
+              if (
+                navigator.serviceWorker.ready &&
+                typeof navigator.serviceWorker.ready.then === 'function'
+              ) {
+                navigator.serviceWorker.ready.then(
+                  function (readyReg) {
+                    if (readyReg && readyReg.active) {
+                      finish(true);
+                    }
+                  },
+                  function () {}
+                );
+              }
+            });
+          });
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        }
+
+        function navigateToApp(canonicalUrl) {
+          if (canonicalUrl !== window.location.href) {
+            window.location.replace(canonicalUrl);
+          } else {
+            window.location.reload();
+          }
+        }
+
+        function renderNotFound(basePath) {
+          var shellHref = (basePath || '/') + 'shell/';
+          setStatus(
+            'Mortix',
+            '页面未找到',
+            '页面未找到 - Mortix',
+            ['当前访问的路径不存在，或尚未被 Mortix 应用中心托管。你可以返回 Mortix 应用中心继续使用。'],
+            ''
+          );
+          setActions([makeLink(shellHref, '返回 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+        }
+
+        function renderUninstalled(appId, basePath) {
+          var shellHref = basePath + 'shell/';
+          setStatus(
+            'Mortix 离线容器',
+            '应用尚未安装或已卸载',
+            '应用尚未安装或已卸载 - Mortix',
+            [
+              '本地存储中找不到应用 ',
+              { code: appId },
+              ' 的离线缓存包。它可能尚未在当前浏览器中安装，或已被你从 Mortix 中卸载。',
+            ],
+            ''
+          );
+          setActions([makeLink(shellHref, '前往 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+        }
+
+        function renderRuntimeUnsupported(appId, basePath) {
+          var shellHref = basePath + 'shell/';
+          setStatus(
+            'Mortix 离线容器',
+            '当前环境无法启动离线运行时',
+            '无法启动离线运行时 - Mortix',
+            [
+              '当前页面未处于安全上下文（HTTPS）或浏览器未开放 Service Worker 接口（常见于内置 WebView 或无痕模式），无法托管本地离线应用 ',
+              { code: appId },
+              '。请改用 Chrome、Edge 或 Safari 通过 HTTPS 打开。',
+            ],
+            ''
+          );
+          setActions([makeLink(shellHref, '前往 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+        }
+
+        function renderRecoveryUi(appId, basePath, canonicalUrl, installedRecord, recoverKey, errorDetail) {
+          var shellAppHref = basePath + 'shell/?app=' + encodeURIComponent(appId);
+          var parts;
+          if (installedRecord && installedRecord.manifest && installedRecord.manifest.name) {
+            var name = String(installedRecord.manifest.name);
+            var version = installedRecord.manifest.version
+              ? 'v' + String(installedRecord.manifest.version)
+              : '本地版本';
+            parts = [
+              '检测到本机已安装「',
+              { code: name },
+              '」（',
+              version,
+              '），无需更新到最新版即可继续使用旧版；当前仅是浏览器离线托管服务（Service Worker）尚未生效。',
+            ];
+          } else {
+            parts = [
+              '检测到本机已存在应用 ',
+              { code: appId },
+              ' 的离线安装记录，无需更新到最新版即可继续使用旧版；当前仅是浏览器离线托管服务（Service Worker）尚未生效。',
+            ];
+          }
+
+          setStatus(
+            'Mortix 离线容器',
+            '离线运行时暂未接管应用',
+            '离线运行时暂未接管应用 - Mortix',
+            parts,
+            errorDetail ? '详细信息：' + errorDetail : ''
+          );
+
+          var retryBtn = makeButton('重试启动应用', 'btn', 'btn-retry-launch', function () {
+            retryBtn.disabled = true;
+            retryBtn.textContent = '正在唤醒离线运行时...';
+            setNote('');
+            clearRecoverCount(recoverKey);
+            activateServiceWorker(basePath)
+              .then(function (ok) {
+                if (ok) {
+                  navigateToApp(canonicalUrl);
+                  return;
+                }
+                retryBtn.disabled = false;
+                retryBtn.textContent = '重试启动应用';
+                setNote('Service Worker 仍未就绪，请尝试下方「在 Mortix 中打开旧版」。');
+              })
+              .catch(function (err) {
+                retryBtn.disabled = false;
+                retryBtn.textContent = '重试启动应用';
+                var msg = err && err.message ? err.message : String(err || '未知错误');
+                setNote('唤醒离线运行时失败：' + msg);
+              });
+          });
+
+          var openInShellLink = makeLink(
+            shellAppHref,
+            '在 Mortix 中打开旧版',
+            'btn btn-secondary',
+            'btn-open-in-shell'
+          );
+
+          setActions([retryBtn, openInShellLink]);
+        }
+
+        async function bootstrap() {
+          var pathname = window.location.pathname || '/';
+
+          var pRootMatch = pathname.match(/^(.*\/)p\/?$/);
+          if (pRootMatch) {
+            var rootBase = pRootMatch[1] || '/';
+            window.location.replace(rootBase + 'shell/' + (window.location.search || '') + (window.location.hash || ''));
+            return;
+          }
+
+          var appMatch = pathname.match(/^(.*\/)p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/);
+          if (!appMatch) {
+            renderNotFound('/');
+            return;
+          }
+
+          var basePath = appMatch[1] || '/';
+          var appId = appMatch[2];
+          var rest = appMatch[3] || '';
+          var canonicalUrl = rest
+            ? window.location.href
+            : basePath + 'p/' + appId + '/' + (window.location.search || '') + (window.location.hash || '');
+
+          updateHeadLinks(basePath);
+          setStatus(
+            'Mortix 离线容器',
+            '正在启动离线应用...',
+            '正在启动离线应用... - Mortix',
+            ['正在检查本地应用缓存并唤醒离线运行时，请稍候。'],
+            ''
+          );
+          setActions([]);
+
+          var results = await Promise.all([
+            probeIndexedDb(appId),
+            probeCacheStorage(appId, basePath),
+          ]);
+          var idbResult = results[0];
+          var cacheResult = results[1];
+
+          var installedRecord = idbResult.record || cacheResult.record || null;
+          var isLocallyInstalled = Boolean(installedRecord) || cacheResult.hasCache;
+          var storageUncertain = idbResult.status === 'error' && cacheResult.error;
+
+          if (!isLocallyInstalled && !storageUncertain) {
+            renderUninstalled(appId, basePath);
+            return;
+          }
+
+          if (installedRecord && installedRecord.manifest && installedRecord.manifest.name) {
+            var labelName = String(installedRecord.manifest.name);
+            var labelVer = installedRecord.manifest.version
+              ? 'v' + String(installedRecord.manifest.version)
+              : '本地版本';
+            setStatus(
+              'Mortix 离线容器',
+              '正在启动离线应用...',
+              labelName + ' - Mortix',
+              ['已检测到本地安装的应用「', { code: labelName }, '」（', labelVer, '），正在恢复离线运行时...'],
+              ''
+            );
+          }
+
+          var hasSwSupport =
+            typeof navigator !== 'undefined' &&
+            'serviceWorker' in navigator &&
+            Boolean(navigator.serviceWorker) &&
+            window.isSecureContext !== false;
+
+          if (!hasSwSupport) {
+            renderRuntimeUnsupported(appId, basePath);
+            return;
+          }
+
+          var recoverKey = RECOVER_PREFIX + appId;
+          var recoverState = readRecoverState(recoverKey);
+
+          if (!recoverState.available || recoverState.count >= MAX_AUTO_RELOADS) {
+            renderRecoveryUi(appId, basePath, canonicalUrl, installedRecord, recoverKey, '');
+            return;
+          }
+
+          writeRecoverCount(recoverKey, recoverState.count + 1);
+
+          try {
+            var activated = await activateServiceWorker(basePath);
+            if (activated) {
+              navigateToApp(canonicalUrl);
+              return;
+            }
+            renderRecoveryUi(
+              appId,
+              basePath,
+              canonicalUrl,
+              installedRecord,
+              recoverKey,
+              'Service Worker 未能在预期时间内激活。'
+            );
+          } catch (err) {
+            var msg = err && err.message ? err.message : String(err || '未知错误');
+            renderRecoveryUi(appId, basePath, canonicalUrl, installedRecord, recoverKey, msg);
+          }
+        }
+
+        void bootstrap();
+      })();
+    </script>
   </body>
 </html>

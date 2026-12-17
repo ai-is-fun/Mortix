@@ -393,33 +393,31 @@ onMounted(() => {
               </div>
 
               <div class="store-app-cta">
-                <template v-if="getEntryState(entry) === 'installed'">
-                  <button
-                    :id="`btn-store-open-${entry.id}`"
-                    type="button"
-                    class="btn btn-sm"
-                    @click="openInstalledEntry(entry)"
-                  >
-                    打开
-                  </button>
-                </template>
-                <template v-else>
-                  <button
-                    :id="`btn-store-install-${entry.id}`"
-                    type="button"
-                    class="btn btn-sm btn-primary"
-                    :disabled="Boolean(installingKey)"
-                    @click="handleInstallFromUrl(entry.manifestUrl, `store:${entry.id}`)"
-                  >
-                    {{
-                      installingKey === `store:${entry.id}`
-                        ? '缓存中...'
-                        : getEntryState(entry) === 'update'
-                          ? '更新'
-                          : '安装'
-                    }}
-                  </button>
-                </template>
+                <button
+                  v-if="getEntryState(entry) !== 'install'"
+                  :id="`btn-store-open-${entry.id}`"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="openInstalledEntry(entry)"
+                >
+                  打开
+                </button>
+                <button
+                  v-if="getEntryState(entry) !== 'installed'"
+                  :id="`btn-store-install-${entry.id}`"
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  :disabled="Boolean(installingKey)"
+                  @click="handleInstallFromUrl(entry.manifestUrl, `store:${entry.id}`)"
+                >
+                  {{
+                    installingKey === `store:${entry.id}`
+                      ? '缓存中...'
+                      : getEntryState(entry) === 'update'
+                        ? '更新'
+                        : '安装'
+                  }}
+                </button>
               </div>
             </div>
           </article>
@@ -717,6 +715,12 @@ onMounted(() => {
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
+}
+
+.store-app-cta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .tag {
