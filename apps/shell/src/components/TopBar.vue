@@ -7,7 +7,7 @@ import {
   isOnline,
   promptInstallShell,
   runtimeCapabilities,
-  swReady,
+  SHELL_APP_VERSION,
 } from '../core/pwa.js'
 import { pushToast } from '../core/toasts.js'
 
@@ -31,27 +31,24 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
 ]
 
 const logoSrc = withBase('favicon.svg')
+const shellVersion = SHELL_APP_VERSION
 
-const statusPill = computed(() => {
+const alertPill = computed(() => {
   if (!isOnline.value) {
     return {
       cls: 'offline',
-      label: '离线模式',
+      label: '当前离线',
       title: '当前处于离线状态',
     }
   }
   if (!runtimeCapabilities.value.ok) {
     return {
       cls: 'warning',
-      label: runtimeCapabilities.value.issueCode === 'insecure-context' ? '需 HTTPS' : '离线不可用',
+      label: runtimeCapabilities.value.issueCode === 'insecure-context' ? '需 HTTPS' : '环境受限',
       title: runtimeCapabilities.value.title,
     }
   }
-  return {
-    cls: 'online',
-    label: swReady.value ? '离线就绪' : '在线',
-    title: swReady.value ? 'Service Worker 与本地缓存已就绪' : '正在初始化离线运行时',
-  }
+  return null
 })
 
 async function handleInstallShell() {
@@ -77,9 +74,17 @@ function cycleTheme(current: ThemeMode) {
         <img :src="logoSrc" alt="Mortix" class="brand-logo" width="28" height="28" />
         <div class="brand-text">
           <span class="brand-name">Mortix</span>
-          <span class="status-pill" :class="statusPill.cls" :title="statusPill.title">
+          <span id="shell-version-badge" class="version-pill" :title="`Mortix v${shellVersion}`">
+            v{{ shellVersion }}
+          </span>
+          <span
+            v-if="alertPill"
+            class="status-pill"
+            :class="alertPill.cls"
+            :title="alertPill.title"
+          >
             <span class="dot" />
-            {{ statusPill.label }}
+            {{ alertPill.label }}
           </span>
         </div>
       </div>
@@ -179,6 +184,18 @@ function cycleTheme(current: ThemeMode) {
   font-weight: 700;
   letter-spacing: -0.02em;
   white-space: nowrap;
+}
+
+.version-pill {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 550;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-pill {

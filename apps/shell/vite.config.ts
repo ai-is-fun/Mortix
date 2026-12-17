@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { build as esbuild } from 'esbuild'
 import { defineConfig, type Plugin } from 'vite'
+import pkg from './package.json'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
 const storeDistDir = path.resolve(shellRoot, '../../examples/registry/dist')
@@ -137,7 +138,7 @@ async function serve404Html(
   }
 }
 
-function mortixShellSwPlugin(): Plugin {
+function mortixShellSwPlugin(buildId: string): Plugin {
   const swEntry = path.resolve(shellRoot, 'src/sw/sw.ts')
   let outDir = path.resolve(shellRoot, 'dist')
 
@@ -173,6 +174,8 @@ function mortixShellSwPlugin(): Plugin {
               target: 'es2022',
               define: {
                 __MORTIX_SHELL_VERSION__: JSON.stringify('dev'),
+                __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
+                __MORTIX_BUILD_ID__: JSON.stringify('dev'),
                 __MORTIX_PRECACHE_URLS__: JSON.stringify([]),
               },
             })
@@ -281,7 +284,7 @@ function mortixShellSwPlugin(): Plugin {
         hash.update(rel)
         hash.update(buf)
       }
-      const shellVersion = hash.digest('hex').slice(0, 10)
+      const shellVersion = `${pkg.version}-${hash.digest('hex').slice(0, 10)}`
 
       await esbuild({
         entryPoints: [swEntry],
@@ -292,6 +295,8 @@ function mortixShellSwPlugin(): Plugin {
         target: 'es2022',
         define: {
           __MORTIX_SHELL_VERSION__: JSON.stringify(shellVersion),
+          __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
+          __MORTIX_BUILD_ID__: JSON.stringify(buildId),
           __MORTIX_PRECACHE_URLS__: JSON.stringify(precacheUrls),
         },
       })
@@ -311,19 +316,27 @@ function mortixShellSwPlugin(): Plugin {
   }
 }
 
-export default defineConfig({
-  base: './',
-  plugins: [vue(), mortixShellSwPlugin()],
-  server: {
-    host: true,
-    port: 5173,
-    strictPort: true,
-    allowedHosts: true,
-  },
-  preview: {
-    host: true,
-    port: 4173,
-    strictPort: true,
-    allowedHosts: true,
-  },
+export default defineConfig(({ command }) => {
+  const buildId = command === 'build' ? `${pkg.version}-${Date.now().toString(36)}` : 'dev'
+
+  return {
+    base: './',
+    define: {
+      __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
+      __MORTIX_BUILD_ID__: JSON.stringify(buildId),
+    },
+    plugins: [vue(), mortixShellSwPlugin(buildId)],
+    server: {
+      host: true,
+      port: 5173,
+      strictPort: true,
+      allowedHosts: true,
+    },
+    preview: {
+      host: true,
+      port: 4173,
+      strictPort: true,
+      allowedHosts: true,
+    },
+  }
 })

@@ -20,6 +20,7 @@ import { pushToast } from './core/toasts.js'
 import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
 import InstallGuideModal from './components/InstallGuideModal.vue'
+import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
 import StoreView from './components/StoreView.vue'
 import ToastStack from './components/ToastStack.vue'
 import TopBar, { type ShellTab } from './components/TopBar.vue'
@@ -298,6 +299,7 @@ onBeforeUnmount(() => {
     />
   </Teleport>
 
+  <ShellUpdateNotice />
   <ToastStack />
 </template>
 

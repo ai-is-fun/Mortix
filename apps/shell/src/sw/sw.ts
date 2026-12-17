@@ -17,11 +17,15 @@ import {
 } from './virtual-host.js'
 
 declare const __MORTIX_SHELL_VERSION__: string
+declare const __MORTIX_APP_VERSION__: string
+declare const __MORTIX_BUILD_ID__: string
 declare const __MORTIX_PRECACHE_URLS__: string[]
 
 const sw = self as unknown as ServiceWorkerGlobalScope
 
 const SHELL_VERSION = typeof __MORTIX_SHELL_VERSION__ === 'string' ? __MORTIX_SHELL_VERSION__ : 'dev'
+const APP_VERSION = typeof __MORTIX_APP_VERSION__ === 'string' ? __MORTIX_APP_VERSION__ : '0.0.0'
+const BUILD_ID = typeof __MORTIX_BUILD_ID__ === 'string' ? __MORTIX_BUILD_ID__ : 'dev'
 const PRECACHE_RELS = Array.isArray(__MORTIX_PRECACHE_URLS__) ? __MORTIX_PRECACHE_URLS__ : []
 const SHELL_CACHE_NAME = `${MORTIX_SHELL_CACHE_PREFIX}${SHELL_VERSION}`
 
@@ -95,7 +99,12 @@ sw.addEventListener('message', (event: ExtendableMessageEvent) => {
   if (data.type === 'SKIP_WAITING') {
     void sw.skipWaiting()
   } else if (data.type === 'PING' && event.ports[0]) {
-    event.ports[0].postMessage({ type: 'PONG', version: SHELL_VERSION })
+    event.ports[0].postMessage({
+      type: 'PONG',
+      version: SHELL_VERSION,
+      appVersion: APP_VERSION,
+      buildId: BUILD_ID,
+    })
   }
 })
 
