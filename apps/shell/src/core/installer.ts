@@ -400,7 +400,8 @@ async function commitAppAssets(params: {
   const now = Date.now()
   const record: InstalledAppRecord = {
     id: manifest.id,
-    manifest,
+    // 预览数据可能来自 Vue 响应式状态（Proxy），无法被 IndexedDB 结构化克隆
+    manifest: JSON.parse(JSON.stringify(manifest)) as MortixAppManifest,
     sourceUrl,
     sourceType,
     installedAt: existing?.installedAt ?? now,

@@ -1,4 +1,5 @@
 import { deflateRawSync } from 'node:zlib'
+import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InstalledAppRecord, MortixAppManifest } from '@mortix/sdk'
 
@@ -433,6 +434,46 @@ describe('ZIP package install and update behavior', () => {
     })
     expect(installed.sourceType).toBe('zip')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves a structured-cloneable manifest when preview data is wrapped in a reactive proxy', async () => {
+    const events: string[] = []
+    mockGetInstalledApp.mockResolvedValue(undefined)
+    mockPutInstalledApp.mockImplementation(async (record: InstalledAppRecord) => {
+      // 模拟 IndexedDB 的结构化克隆校验，Proxy 会在这里抛 DataCloneError
+      expect(() => structuredClone(record)).not.toThrow()
+    })
+
+    const zipBuf = makeSimpleZip({
+      'mortix-manifest.json': JSON.stringify(v1Manifest),
+      'index.html': '<html>reactive</html>',
+      'assets/old-a.js': '// v1',
+      'icons/icon-192.png': new Uint8Array([137, 80, 78, 71]),
+    })
+
+    const { cache, store } = makeInMemoryCache({}, events)
+    stubEnvironment(cache, events, v1Manifest)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(zipBuf, {
+          status: 200,
+          headers: { 'Content-Type': 'application/zip' },
+        }),
+      ),
+    )
+
+    const preview = reactive(
+      await fetchManifestPreview('https://cdn.example.com/apps/quick-notes.zip'),
+    )
+    const installed = await installFromZipPackage(preview.zipPackage!, {
+      sourceUrl: preview.manifestUrl,
+      sourceType: 'zip',
+    })
+
+    expect(installed.id).toBe('quick-notes')
+    expect(store.has('/p/quick-notes/index.html')).toBe(true)
+    expect(mockPutInstalledApp).toHaveBeenCalledTimes(1)
   })
 
   it('detects ZIP magic bytes on dynamic URLs without a .zip path suffix', async () => {
