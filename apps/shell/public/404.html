@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>页面未找到或应用尚未离线安装 - Mortix</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f7f7f5;
+        color: #18181b;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid #e5e5e0;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #f4f4f2;
+        color: #52525b;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #52525b;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: #18181b;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .btn:hover {
+        background: #27272a;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111214; color: #f4f4f5; }
+        .card { background: #1a1c20; border-color: #2a2d34; }
+        .badge { background: #262930; color: #a1a1aa; }
+        p { color: #a1a1aa; }
+        .btn { background: #3b82f6; color: #ffffff; }
+        .btn:hover { background: #2563eb; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">Mortix</div>
+      <h1>页面未找到或应用尚未安装</h1>
+      <p>
+        当前访问的路径不存在，或者对应子应用尚未在当前浏览器中完成离线安装。请先进入 Mortix 应用中心安装应用。
+      </p>
+      <a class="btn" href="/shell/">前往 Mortix 应用中心</a>
+    </main>
+  </body>
+</html>

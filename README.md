@@ -126,6 +126,31 @@ pnpm test
 
 ---
 
+## 部署到 Cloudflare Workers（单项目静态资源部署）
+
+仓库根目录已包含 [wrangler.jsonc](file:///home/antigravity/ai-is-fun/Mortix/wrangler.jsonc) 与 Cloudflare `_headers` / `404.html` 配置，并将示例应用商店自动打包至 `apps/shell/dist/demo-store/`。
+
+### 方式一：Git 自动部署（Cloudflare Workers Builds）
+
+在 Cloudflare Dashboard → **Workers & Pages → Create → Import a repository** 中连接本仓库，使用以下构建配置：
+
+- **Root directory**：`/`
+- **Build command**：`pnpm build`
+- **Deploy command**：`npx wrangler deploy`
+- **Node version**（可选环境变量）：`NODE_VERSION=22`（`package.json` 已固定 `packageManager: "pnpm@12.21.0"`）
+
+### 方式二：本地 CLI 一键部署
+
+```bash
+pnpm install
+pnpm build
+npx wrangler deploy
+```
+
+> **提示**：默认内置的 `/demo-store/registry.json` 已带 CORS 响应头，部署后即可直接在线体验浏览商店、安装应用、独立 PWA 桌面安装、断网离线运行与卸载。后续若将应用商店拆为独立域名，只需在部署宿主壳时设置环境变量 `VITE_DEFAULT_REGISTRY_URL=https://你的商店域名/registry.json` 即可。
+
+---
+
 ## 开发并发布自己的远程 Mortix 应用
 
 任何支持 CORS 的静态托管（GitHub Pages、Cloudflare Pages、Vercel、Nginx 等）都可以作为 Mortix 的远程应用源。以 **Vue 3 + Vite** 为例：

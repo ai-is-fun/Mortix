@@ -1,0 +1,10 @@
+/sw.js
+  Cache-Control: no-cache
+
+/shell-manifest.webmanifest
+  Cache-Control: no-cache
+
+/demo-store/*
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Cache-Control: public, max-age=60

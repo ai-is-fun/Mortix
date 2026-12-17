@@ -92,11 +92,21 @@ async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] 
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
+    const rel = path.relative(baseDir, full).split(path.sep).join('/')
     if (entry.isDirectory()) {
+      if (rel === 'demo-store' || rel.startsWith('demo-store/')) {
+        continue
+      }
       await collectPrecacheFiles(full, baseDir, acc)
     } else if (entry.isFile()) {
-      const rel = path.relative(baseDir, full).split(path.sep).join('/')
-      if (rel === 'sw.js' || rel.endsWith('.map')) {
+      if (
+        rel === 'sw.js' ||
+        rel === '_headers' ||
+        rel === '_redirects' ||
+        rel === '404.html' ||
+        rel.startsWith('demo-store/') ||
+        rel.endsWith('.map')
+      ) {
         continue
       }
       acc.push(rel)
@@ -232,6 +242,18 @@ function mortixShellSwPlugin(): Plugin {
           __MORTIX_PRECACHE_URLS__: JSON.stringify(precacheUrls),
         },
       })
+
+      // Bundle demo-store into dist/demo-store/ for single-project static deployment
+      const demoStoreDest = path.join(outDir, 'demo-store')
+      try {
+        const stat = await fs.stat(demoStoreDir)
+        if (stat.isDirectory()) {
+          await fs.rm(demoStoreDest, { recursive: true, force: true })
+          await fs.cp(demoStoreDir, demoStoreDest, { recursive: true })
+        }
+      } catch {
+        // demo-store may not exist yet during standalone shell builds
+      }
     },
   }
 }

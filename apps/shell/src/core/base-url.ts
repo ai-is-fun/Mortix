@@ -20,6 +20,15 @@ export function getAppRouteBase(appId: string): string {
 }
 
 export function getDefaultDemoRegistryUrl(): string {
+  const configured =
+    typeof import.meta !== 'undefined' &&
+    typeof import.meta.env !== 'undefined' &&
+    typeof import.meta.env.VITE_DEFAULT_REGISTRY_URL === 'string'
+      ? import.meta.env.VITE_DEFAULT_REGISTRY_URL.trim()
+      : ''
+  if (configured) {
+    return configured
+  }
   if (typeof window === 'undefined') {
     return 'http://localhost:4173/demo-store/registry.json'
   }

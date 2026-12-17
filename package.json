@@ -3,8 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "build": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/example-notes --filter @mortix/example-pomodoro build && node examples/registry/scripts/build-demo-store.mjs && pnpm --filter @mortix/shell build",
+    "build": "pnpm build:store && pnpm build:shell",
+    "build:store": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/example-notes --filter @mortix/example-pomodoro build && node examples/registry/scripts/build-demo-store.mjs",
+    "build:shell": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/shell build",
     "dev": "node scripts/run-dev.mjs",
     "preview:all": "node scripts/run-preview.mjs",
     "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell typecheck",

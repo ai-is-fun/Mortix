@@ -207,7 +207,7 @@ onMounted(() => {
           v-model="remoteUrl"
           type="url"
           class="input url-input"
-          placeholder="输入应用地址或清单 JSON URL，例如 http://localhost:4174/apps/quick-notes/"
+          placeholder="输入应用地址或清单 JSON URL，例如 https://example.com/apps/quick-notes/"
           required
         />
         <button
