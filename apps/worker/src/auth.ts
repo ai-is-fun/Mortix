@@ -1,4 +1,5 @@
 import type { AuthUser, Env, UserRow } from './types.js'
+import { getEffectiveSettings } from './settings.js'
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -86,10 +87,9 @@ export async function ensureBootstrapAdmin(env: Env): Promise<void> {
     .run()
 }
 
-function getSessionTtlSeconds(env: Env): number {
-  const days = Number(env.SESSION_TTL_DAYS)
-  const safeDays = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 30
-  return Math.floor(safeDays * 24 * 60 * 60)
+async function getSessionTtlSeconds(env: Env): Promise<number> {
+  const resolved = await getEffectiveSettings(env)
+  return resolved.settings.sessionTtlDays * 24 * 60 * 60
 }
 
 export async function createSession(
@@ -100,7 +100,7 @@ export async function createSession(
   const token = randomToken(32)
   const tokenHash = await sha256Hex(token)
   const now = Date.now()
-  const ttlSeconds = getSessionTtlSeconds(env)
+  const ttlSeconds = await getSessionTtlSeconds(env)
   const expiresAt = now + ttlSeconds * 1000
   const userAgent = request.headers.get('User-Agent')?.slice(0, 240) ?? null
 
@@ -155,7 +155,8 @@ export async function requireAdmin(request: Request, env: Env): Promise<AuthUser
 }
 
 export async function handleRegister(request: Request, env: Env): Promise<Response> {
-  if (env.ALLOW_REGISTRATION === 'false') {
+  const resolved = await getEffectiveSettings(env)
+  if (!resolved.settings.allowRegistration) {
     throw new HttpError(403, '当前站点已关闭自助注册，请联系管理员创建账号', 'registration_disabled')
   }
   await ensureBootstrapAdmin(env)

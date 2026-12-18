@@ -8,9 +8,10 @@ import {
 } from './api.js'
 import type { OverviewStats } from './types.js'
 import AppsPanel from './components/AppsPanel.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
 import UsersPanel from './components/UsersPanel.vue'
 
-type TabKey = 'overview' | 'users' | 'apps'
+type TabKey = 'overview' | 'users' | 'apps' | 'settings'
 
 interface ToastItem {
   id: number
@@ -121,7 +122,7 @@ onMounted(() => {
         <div class="brand-mark">M</div>
         <div>
           <h1>Mortix 管理中心</h1>
-          <p>管理用户、应用分发与权限授权</p>
+          <p>管理用户、应用分发、权限授权与系统设置</p>
         </div>
       </div>
 
@@ -211,6 +212,14 @@ onMounted(() => {
           >
             应用管理
           </button>
+          <button
+            type="button"
+            class="header-tab"
+            :class="{ active: activeTab === 'settings' }"
+            @click="switchTab('settings')"
+          >
+            系统设置
+          </button>
         </nav>
 
         <div class="header-user">
@@ -280,6 +289,12 @@ onMounted(() => {
 
       <UsersPanel
         v-else-if="activeTab === 'users'"
+        @notify="notify"
+        @changed="loadStats"
+      />
+
+      <SettingsPanel
+        v-else-if="activeTab === 'settings'"
         @notify="notify"
         @changed="loadStats"
       />

@@ -95,6 +95,16 @@ const MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS idx_sync_records_user_app ON sync_records(user_id, app_id)',
     ],
   },
+  {
+    id: '002_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+    ],
+  },
 ]
 
 const readyDatabases = new WeakSet<D1Database>()

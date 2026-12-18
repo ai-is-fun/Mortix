@@ -4,6 +4,7 @@ import type {
   AppVisibility,
   AuthMeResponse,
   OverviewStats,
+  SystemSettingsResponse,
   UserRole,
   UserStatus,
 } from './types.js'
@@ -95,6 +96,32 @@ export async function logout(): Promise<void> {
 export async function getOverview(): Promise<OverviewStats> {
   const data = await request<{ stats: OverviewStats }>('/api/admin/overview')
   return data.stats
+}
+
+export async function getSettings(): Promise<SystemSettingsResponse> {
+  const data = await request<{ ok: boolean } & SystemSettingsResponse>('/api/admin/settings')
+  return {
+    settings: data.settings,
+    sources: data.sources,
+    envDefaults: data.envDefaults,
+    overrides: data.overrides,
+  }
+}
+
+export async function updateSettings(input: {
+  allowRegistration?: boolean | null
+  sessionTtlDays?: number | null
+}): Promise<SystemSettingsResponse> {
+  const data = await request<{ ok: boolean } & SystemSettingsResponse>('/api/admin/settings', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+  return {
+    settings: data.settings,
+    sources: data.sources,
+    envDefaults: data.envDefaults,
+    overrides: data.overrides,
+  }
 }
 
 export async function listUsers(): Promise<AdminUser[]> {

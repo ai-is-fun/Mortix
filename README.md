@@ -78,7 +78,7 @@ flowchart TB
 仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
 
 - **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。
-- **管理中心（`/admin/`）**：管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权。
+- **管理中心（`/admin/`）**：管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权；并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
 - **应用中心**：管理员上传 Mortix 应用 `.zip` 后，应用会出现在 Shell 的「发现与安装 → Mortix 应用中心」。
 - **应用可见性**：
 
@@ -160,6 +160,7 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `PUT/POST` | `/api/admin/users/:id/grants` | 管理用户的应用授权 |
 | `GET/POST/PATCH/DELETE` | `/api/admin/apps...` | 管理员应用包上传、可见性调整与删除 |
 | `PUT` | `/api/admin/apps/:id/grants` | 管理应用可访问的用户集合 |
+| `GET/PUT` | `/api/admin/settings` | 查看/覆盖系统设置（`allowRegistration`、`sessionTtlDays`，传 `null` 恢复环境变量默认） |
 
 ### 本地全栈运行
 
@@ -260,6 +261,7 @@ pnpm test
 
 - `ADMIN_PASSWORD`：管理中心管理员登录密码（必需，避免使用弱密码）
 - 可选普通变量：`ADMIN_USERNAME`（默认 `admin`）、`ALLOW_REGISTRATION`（设 `false` 关闭自助注册）、`SESSION_TTL_DAYS`（默认 `30`）
+- 这两个配置也可登录 `/admin/` 后在「系统设置」页面中覆盖并保存到 D1，重复保存可随时清除覆盖恢复环境变量默认值
 
 首次访问 `/api/*`（打开 Shell 或 `/admin/` 即可）会自动建表并写入管理员账号。若未配置 `ADMIN_PASSWORD`，首个注册账号会自动成为管理员。
 

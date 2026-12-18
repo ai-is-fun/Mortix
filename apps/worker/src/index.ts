@@ -31,6 +31,7 @@ import {
 } from './apps.js'
 import { handleSyncPull, handleSyncPush } from './sync.js'
 import { ensureSchema } from './db.js'
+import { handleAdminGetSettings, handleAdminUpdateSettings } from './settings.js'
 
 function decodeParam(value: string): string {
   try {
@@ -121,6 +122,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (pathname === '/api/admin/apps') {
       if (method === 'GET') return handleAdminListApps(request, env)
       if (method === 'POST') return handleAdminUploadApp(request, env, actor)
+    }
+
+    if (pathname === '/api/admin/settings') {
+      if (method === 'GET') return handleAdminGetSettings(env)
+      if (method === 'PUT') return handleAdminUpdateSettings(request, env)
     }
 
     const adminAppGrantsMatch = pathname.match(/^\/api\/admin\/apps\/([^/]+)\/grants$/)

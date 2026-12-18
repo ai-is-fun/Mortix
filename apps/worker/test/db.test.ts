@@ -58,11 +58,13 @@ describe('worker schema auto-migration', () => {
       'app_grants',
       'sync_changes',
       'sync_records',
+      'settings',
       'schema_migrations',
     ]) {
       expect(ddl.some((sql) => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`))).toBe(true)
     }
     expect(fake.applied.has('001_initial_schema')).toBe(true)
+    expect(fake.applied.has('002_settings')).toBe(true)
 
     const executedCount = fake.executed.length
     await ensureSchemaForDb(db)
@@ -72,10 +74,12 @@ describe('worker schema auto-migration', () => {
   it('skips already applied migrations on a fresh isolate', async () => {
     const fake = new FakeD1()
     fake.applied.add('001_initial_schema')
+    fake.applied.add('002_settings')
 
     await ensureSchemaForDb(fake as unknown as D1Database)
 
     expect(fake.executed.some((sql) => sql.includes('CREATE TABLE IF NOT EXISTS users'))).toBe(false)
+    expect(fake.executed.some((sql) => sql.includes('CREATE TABLE IF NOT EXISTS settings'))).toBe(false)
   })
 
   it('throws a clear error when the D1 binding is missing', async () => {

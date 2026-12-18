@@ -39,6 +39,26 @@ export interface OverviewStats {
   syncChanges: number
 }
 
+export type SettingSource = 'database' | 'env' | 'default'
+
+export interface SystemSettings {
+  allowRegistration: boolean
+  sessionTtlDays: number
+}
+
+export interface SystemSettingsResponse {
+  settings: SystemSettings
+  sources: {
+    allowRegistration: SettingSource
+    sessionTtlDays: SettingSource
+  }
+  envDefaults: SystemSettings
+  overrides: {
+    allowRegistration: boolean | null
+    sessionTtlDays: number | null
+  }
+}
+
 export interface AuthMeResponse {
   ok: boolean
   authenticated: boolean
