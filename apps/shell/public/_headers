@@ -25,11 +25,6 @@
 /shell-manifest.webmanifest
   Cache-Control: no-cache
 
-/store/*
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Cache-Control: public, max-age=60
-
 /404.html
   Cache-Control: no-store
 

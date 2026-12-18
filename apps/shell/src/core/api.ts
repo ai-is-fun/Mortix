@@ -94,6 +94,23 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const currentUser = ref<MortixAccount | null>(null)
 export const authInitialized = ref(false)
 export const authServiceAvailable = ref(true)
+export const registrationEnabled = ref(true)
+export const authConfigLoaded = ref(false)
+
+export async function refreshAuthConfig(): Promise<boolean> {
+  try {
+    const data = await apiJson<{ allowRegistration: boolean }>('/api/auth/config')
+    registrationEnabled.value = data.allowRegistration !== false
+    authServiceAvailable.value = true
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0) {
+      authServiceAvailable.value = false
+    }
+  } finally {
+    authConfigLoaded.value = true
+  }
+  return registrationEnabled.value
+}
 
 export async function refreshAuth(): Promise<MortixAccount | null> {
   try {

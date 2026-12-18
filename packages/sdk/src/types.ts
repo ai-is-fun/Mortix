@@ -135,7 +135,7 @@ export interface MortixAccount {
   id: string
   username: string
   displayName: string | null
-  role: 'admin' | 'user'
+  role: 'admin' | 'installer' | 'user'
   status?: 'active' | 'disabled'
   createdAt?: number
   lastLoginAt?: number | null

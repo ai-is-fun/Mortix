@@ -77,9 +77,13 @@ flowchart TB
 
 仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
 
-- **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。
-- **管理中心（`/admin/`）**：管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权；并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
-- **应用中心**：管理员上传 Mortix 应用 `.zip` 后，应用会出现在 Shell 的「发现与安装 → Mortix 应用中心」。
+- **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。关闭自助注册后，Shell 登录弹窗不再显示注册入口。
+- **管理中心**：管理员登录 Shell 后顶部会出现「管理中心」页签，同时 `/admin/` 仍可直接访问。管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权；并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **用户角色**：
+  - `admin` 管理员：拥有管理中心全部权限，可查看并安装全部应用。
+  - `installer` 安装员：默认允许查看并安装全部应用（含 `private`），无管理中心权限。
+  - `user` 普通用户：按应用可见性与授权规则查看和安装。
+- **应用中心**：管理员上传 Mortix 应用 `.zip` 后，应用会出现在 Shell 的「发现与安装 → Mortix 应用中心」；页面保留添加第三方静态 JSON 应用商店的能力，不再内置“官方应用商店”。
 - **应用可见性**：
 
   | 可见性 | 普通用户（未授权） | 普通用户（管理员授权后） | 未登录用户 |
@@ -87,6 +91,8 @@ flowchart TB
   | `public` | 可见、可直接安装 | 可见、可直接安装 | 可见、可直接安装 |
   | `protected` | 可见、不可安装 | 可见、可安装 | 可见、不可安装 |
   | `private` | 不可见 | 可见、可安装 | 不可见 |
+
+  > 管理员与安装员角色不受上表限制，始终可查看并安装全部应用。
 
 - **应用版本**：当前只保留并分发最新版本；重复上传相同 `app.id` 的 `.zip` 会创建新版本并清理旧安装包。数据库通过 `app_versions` 表（含 `version` / `is_current` / `status`）预留未来多版本能力。
 - **统一增量同步接口**：Shell 通过 `@mortix/sdk` 向子应用统一暴露 `mortix.sync`，子应用无需处理登录态、请求、离线队列与冲突存储。
@@ -147,9 +153,10 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/auth/register` | 注册账号（`ALLOW_REGISTRATION=false` 可关闭） |
+| `POST` | `/api/auth/register` | 注册账号（`ALLOW_REGISTRATION=false` 或管理中心关闭后不可用） |
 | `POST` | `/api/auth/login` / `logout` | 登录 / 退出（HttpOnly Cookie 会话） |
 | `GET` | `/api/auth/me` | 当前登录用户 |
+| `GET` | `/api/auth/config` | 公开认证配置（当前是否允许自助注册） |
 | `GET` | `/api/apps` | 当前调用者可见的应用列表（含 `access.canInstall`） |
 | `GET` | `/api/apps/:id/mortix-manifest.json` | 应用清单 |
 | `GET` | `/api/apps/:id/package.zip` | 应用安装包（受授权校验保护） |
@@ -194,7 +201,7 @@ pnpm install
 pnpm build
 ```
 
-`pnpm build` 会依次构建 `@mortix/sdk`、两个示例 Vue 3 应用（`quick-notes` 与 `focus-timer`）、生成示例商店目录 `examples/registry/dist/`，并最终编译 `@mortix/shell` 及其包含精确预缓存清单的 `dist/sw.js`。
+`pnpm build` 会依次构建 `@mortix/sdk`、两个示例 Vue 3 应用（`quick-notes` 与 `focus-timer`）、生成示例第三方商店目录 `examples/registry/dist/`，并最终编译 `@mortix/shell` 及其包含精确预缓存清单的 `dist/sw.js`。
 
 ### 2. 开发模式启动
 
@@ -204,7 +211,7 @@ pnpm dev
 
 这会同时启动：
 - **Mortix Shell 开发服务器**：`http://localhost:5173/shell/`
-- **本地 CORS 示例应用商店**：`http://localhost:4174/`（`http://localhost:4174/registry.json`）
+- **本地 CORS 示例第三方应用商店**：`http://localhost:4174/`（`http://localhost:4174/registry.json`）
 
 ### 3. 生产预览与真实离线测试（推荐）
 
@@ -217,8 +224,8 @@ pnpm preview:all
 
 - 打开 `http://localhost:4173/`（会自动跳转到 `/shell/`）。
 - 前往 **发现与安装**：
-  - 可以直接在文本框输入 `http://localhost:4173/store/apps/quick-notes/` 或 `http://localhost:4173/store/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可点击「导入本地 .zip」或直接拖入 `.zip` 安装包；
-  - 也可以在下方 **Mortix 官方示例商店** 卡片列表中一键安装 `番茄专注`。
+  - 点击页面右上角「从 URL / ZIP 安装」按钮，在弹窗中输入 `http://localhost:4174/apps/quick-notes/` 或 `http://localhost:4174/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可导入本地 `.zip` 安装包；
+  - 在 **第三方应用商店** 中添加 `http://localhost:4174/registry.json`（`pnpm dev` / `pnpm preview:all` 会启动示例商店服务），即可浏览示例第三方商店应用。
 - 在 **轻笔记** 中新建一条笔记并置顶，确认顶部/右下角宿主提示与自动保存。
 - 点击 **安装到桌面 → 在独立窗口打开并安装**，在新窗口打开 `http://localhost:4173/p/quick-notes/`：
   - 验证刚刚在容器内创建的笔记立即出现在独立模式中；
@@ -237,7 +244,7 @@ pnpm test
 
 ## 部署到 Cloudflare Workers（单项目静态资源部署）
 
-仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell、官方示例商店与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。
+仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell 与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。
 
 **D1 与 R2 已按 cika 的方式配置为首次部署自动创建，无需手动创建或填写 ID：**
 

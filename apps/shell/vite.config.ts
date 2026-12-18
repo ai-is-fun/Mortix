@@ -9,86 +9,6 @@ import { defineConfig, type Plugin } from 'vite'
 import pkg from './package.json'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
-const storeDistDir = path.resolve(shellRoot, '../../examples/registry/dist')
-
-const STORE_MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.zip': 'application/zip',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8',
-}
-
-async function handleStoreRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
-  next: (err?: unknown) => void,
-): Promise<void> {
-  const rawUrl = req.url ?? '/'
-  const [pathname] = rawUrl.split('?')
-  if (!pathname.startsWith('/store/')) {
-    next()
-    return
-  }
-
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', '*')
-  res.setHeader('Cache-Control', 'no-store')
-
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204
-    res.end()
-    return
-  }
-
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.statusCode = 405
-    res.end('Method Not Allowed')
-    return
-  }
-
-  const subPath = decodeURIComponent(pathname.slice('/store/'.length))
-  const safeSubPath = path.normalize(subPath).replace(/^(\.\.[/\\])+/, '')
-  let targetPath = path.join(storeDistDir, safeSubPath)
-
-  if (!targetPath.startsWith(storeDistDir)) {
-    res.statusCode = 403
-    res.end('Forbidden')
-    return
-  }
-
-  try {
-    const stat = await fs.stat(targetPath)
-    if (stat.isDirectory()) {
-      targetPath = path.join(targetPath, 'index.html')
-    }
-    const content = await fs.readFile(targetPath)
-    const ext = path.extname(targetPath).toLowerCase()
-    res.statusCode = 200
-    res.setHeader('Content-Type', STORE_MIME[ext] || 'application/octet-stream')
-    res.setHeader('Content-Length', String(content.byteLength))
-    if (req.method === 'HEAD') {
-      res.end()
-    } else {
-      res.end(content)
-    }
-  } catch {
-    res.statusCode = 404
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-    res.end('Not Found')
-  }
-}
 
 async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] = []): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -160,11 +80,6 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
 
-        if (pathname.startsWith('/store/')) {
-          await handleStoreRequest(req, res, next)
-          return
-        }
-
         if (pathname === '/sw.js') {
           try {
             const result = await esbuild({
@@ -228,11 +143,6 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         const rawUrl = req.url ?? '/'
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
-
-        if (pathname.startsWith('/store/')) {
-          await handleStoreRequest(req, res, next)
-          return
-        }
 
         if (pathname === '/shell') {
           res.statusCode = 302
@@ -301,18 +211,6 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           __MORTIX_PRECACHE_URLS__: JSON.stringify(precacheUrls),
         },
       })
-
-      // Bundle store into dist/store/ for single-project static deployment
-      const storeDest = path.join(outDir, 'store')
-      try {
-        const stat = await fs.stat(storeDistDir)
-        if (stat.isDirectory()) {
-          await fs.rm(storeDest, { recursive: true, force: true })
-          await fs.cp(storeDistDir, storeDest, { recursive: true })
-        }
-      } catch {
-        // store may not exist yet during standalone shell builds
-      }
     },
   }
 }

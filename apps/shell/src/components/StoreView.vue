@@ -8,7 +8,6 @@ import {
   type CloudApp,
   type CloudAppVisibility,
 } from '../core/api.js'
-import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
   fetchManifestPreview,
@@ -44,6 +43,17 @@ const dragOverZip = ref(false)
 
 const installingKey = ref<string | null>(null)
 const progress = ref<InstallProgress | null>(null)
+const showManualInstall = ref(false)
+
+function openManualInstall() {
+  previewError.value = null
+  showManualInstall.value = true
+}
+
+function closeManualInstall() {
+  if (previewLoading.value || installingKey.value) return
+  showManualInstall.value = false
+}
 
 // Cloud management-center app catalog state
 const cloudApps = ref<CloudApp[]>([])
@@ -103,18 +113,6 @@ interface LoadedRegistry {
 const loadedRegistries = ref<Record<string, LoadedRegistry>>({})
 const newRegistryUrl = ref('')
 const addingRegistry = ref(false)
-
-function toOriginUrl(relPath: string): string {
-  if (typeof window === 'undefined') return `http://localhost:4173/${relPath}`
-  return new URL(withBase(relPath), window.location.origin).toString()
-}
-
-const exampleUrlChips = computed(() => [
-  { label: '轻笔记', url: toOriginUrl('store/apps/quick-notes/') },
-  { label: '轻笔记 (.zip)', url: toOriginUrl('store/apps/quick-notes.zip') },
-  { label: '番茄专注', url: toOriginUrl('store/apps/focus-timer/') },
-  { label: '番茄专注 (.zip)', url: toOriginUrl('store/apps/focus-timer.zip') },
-])
 
 const installedMap = computed(() => {
   const map = new Map<string, InstalledAppRecord>()
@@ -357,9 +355,17 @@ onMounted(() => {
       <div>
         <h1 class="page-title">发现与安装</h1>
         <p class="page-subtitle">
-          支持远程应用 URL、.zip 压缩包直链或导入本地 .zip 安装包，也可浏览静态 JSON 应用商店源。安装后的资源将完整缓存到本地，断网亦可运行。
+          浏览 Mortix 应用中心与第三方应用商店；安装后的资源将完整缓存到本地，断网亦可运行。
         </p>
       </div>
+      <button
+        id="btn-open-manual-install"
+        type="button"
+        class="btn"
+        @click="openManualInstall"
+      >
+        从 URL / ZIP 安装
+      </button>
     </div>
 
     <!-- Cloud Management Center App Catalog -->
@@ -393,7 +399,7 @@ onMounted(() => {
       <p v-if="cloudError" class="registry-warn">
         {{ cloudError }}
         <template v-if="!authServiceAvailable">
-          （当前可能以纯静态方式预览，未连接 Cloudflare Worker 管理中心 API）
+          （当前可能以纯静态方式预览，未连接管理中心 API）
         </template>
       </p>
 
@@ -482,164 +488,12 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Direct Remote URL & ZIP Installer -->
-    <div class="surface-card panel-card">
-      <div class="panel-head">
-        <h2 class="panel-title">从远程 URL 或 ZIP 安装应用</h2>
-        <span class="badge">应用地址 · mortix-manifest.json · .zip</span>
-      </div>
-
-      <form class="url-form" @submit.prevent="handlePreview">
-        <input
-          id="input-remote-url"
-          v-model="remoteUrl"
-          type="url"
-          class="input url-input"
-          placeholder="输入应用地址、mortix-manifest.json 或 .zip 压缩包 URL"
-          required
-        />
-        <button
-          id="btn-preview-url"
-          type="submit"
-          class="btn"
-          :disabled="previewLoading || Boolean(installingKey)"
-        >
-          {{ previewLoading ? '解析中...' : '解析清单' }}
-        </button>
-        <button
-          id="btn-direct-install"
-          type="button"
-          class="btn btn-primary"
-          :disabled="!remoteUrl.trim() || previewLoading || Boolean(installingKey)"
-          @click="handleInstallFromUrl(remoteUrl, 'manual')"
-        >
-          {{ installingKey === 'manual' ? '安装中...' : '直接安装' }}
-        </button>
-      </form>
-
-      <div
-        class="zip-dropzone"
-        :class="{ active: dragOverZip, disabled: previewLoading || Boolean(installingKey) }"
-        @dragover.prevent="dragOverZip = true"
-        @dragleave.prevent="dragOverZip = false"
-        @drop.prevent="handleZipDrop"
-      >
-        <input
-          id="input-local-zip"
-          ref="zipFileInput"
-          type="file"
-          accept=".zip,application/zip,application/x-zip-compressed"
-          hidden
-          @change="handleZipFileChange"
-        />
-        <span class="zip-drop-text">
-          或直接拖入 / 选择本地 <code>.zip</code> 应用压缩包离线导入（无需 CORS）
-        </span>
-        <button
-          id="btn-import-local-zip"
-          type="button"
-          class="btn btn-sm"
-          :disabled="previewLoading || Boolean(installingKey)"
-          @click="triggerZipPicker"
-        >
-          导入本地 .zip
-        </button>
-      </div>
-
-      <div class="example-chips">
-        <span class="chip-label">内置应用快捷填入：</span>
-        <button
-          v-for="chip in exampleUrlChips"
-          :key="chip.url"
-          type="button"
-          class="chip-btn"
-          @click="
-            remoteUrl = chip.url;
-            handlePreview()
-          "
-        >
-          {{ chip.label }}
-        </button>
-      </div>
-
-      <p v-if="previewError" class="error-banner">{{ previewError }}</p>
-
-      <div v-if="installingKey === 'manual' && progress" class="progress-box">
-        <div class="progress-meta">
-          <span>{{ progressStatusText }}</span>
-          <span>{{ progressRightLabel }}</span>
-        </div>
-        <div class="progress-track">
-          <div
-            class="progress-fill"
-            :class="{
-              indeterminate:
-                progress.phase === 'downloading' &&
-                progress.currentFile === '__zip__' &&
-                progress.total <= 0,
-            }"
-            :style="
-              progress.phase === 'downloading' &&
-              progress.currentFile === '__zip__' &&
-              progress.total <= 0
-                ? undefined
-                : { width: `${progressPercent}%` }
-            "
-          />
-        </div>
-      </div>
-
-      <div v-if="preview" class="preview-card">
-        <AppIcon
-          :src="preview.iconPreviewUrl"
-          :name="preview.manifest.name"
-          :theme-color="preview.manifest.themeColor"
-          :size="52"
-        />
-        <div class="preview-info">
-          <div class="preview-title-row">
-            <strong>{{ preview.manifest.name }}</strong>
-            <span class="version-pill">v{{ preview.manifest.version }}</span>
-            <span class="id-pill">{{ preview.manifest.id }}</span>
-          </div>
-          <p class="preview-desc">{{ preview.manifest.description }}</p>
-          <div class="preview-meta">
-            <span v-if="preview.sourceType === 'zip' && preview.zipBytes">
-              远程 ZIP · {{ formatBytes(preview.zipBytes) }} ·
-            </span>
-            <span v-else-if="preview.sourceType === 'local-zip' && preview.zipBytes">
-              本地 ZIP · {{ formatBytes(preview.zipBytes) }} ·
-            </span>
-            <span>共 {{ preview.manifest.files.length }} 个静态资源文件</span>
-            <span v-if="preview.manifest.permissions?.length">
-              · 权限：{{ preview.manifest.permissions.join(', ') }}
-            </span>
-          </div>
-        </div>
-        <button
-          id="btn-confirm-preview-install"
-          type="button"
-          class="btn btn-primary"
-          :disabled="Boolean(installingKey)"
-          @click="handleConfirmPreviewInstall"
-        >
-          {{
-            installedMap.has(preview.manifest.id)
-              ? installedMap.get(preview.manifest.id)?.manifest.version === preview.manifest.version
-                ? '重新缓存'
-                : '更新应用'
-              : '立即安装'
-          }}
-        </button>
-      </div>
-    </div>
-
-    <!-- Store Registries -->
+    <!-- Third-party Store Registries -->
     <div class="surface-card panel-card">
       <div class="panel-head">
         <div>
-          <h2 class="panel-title">应用商店目录</h2>
-          <p class="panel-sub">基于静态 JSON 索引的应用商店雏形，支持添加自定义商店源。</p>
+          <h2 class="panel-title">第三方应用商店</h2>
+          <p class="panel-sub">添加第三方静态 JSON 商店索引源；当前实例的应用目录已在上方 Mortix 应用中心提供。</p>
         </div>
         <button
           id="btn-refresh-registries"
@@ -669,6 +523,8 @@ onMounted(() => {
         </button>
       </form>
 
+      <p v-if="registries.length === 0" class="loading-text">尚未添加第三方商店源。</p>
+
       <div v-for="reg in registries" :key="reg.url" class="registry-block">
         <div class="registry-meta-bar">
           <div class="registry-name-wrap">
@@ -679,7 +535,6 @@ onMounted(() => {
             </span>
           </div>
           <button
-            v-if="registries.length > 1"
             type="button"
             class="btn btn-sm btn-ghost"
             @click="handleRemoveRegistry(reg.url)"
@@ -754,6 +609,166 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="showManualInstall"
+        class="manual-modal-overlay"
+        @click.self="closeManualInstall"
+      >
+        <div
+          class="manual-modal surface-card"
+          role="dialog"
+          aria-modal="true"
+          aria-label="从远程 URL 或 ZIP 安装应用"
+        >
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">从远程 URL 或 ZIP 安装应用</h2>
+              <p class="panel-sub">输入应用地址、mortix-manifest.json 或 .zip 压缩包地址，或导入本地 .zip。</p>
+            </div>
+            <button
+              id="btn-close-manual-install"
+              type="button"
+              class="btn btn-sm btn-ghost"
+              :disabled="previewLoading || Boolean(installingKey)"
+              aria-label="关闭"
+              @click="closeManualInstall"
+            >
+              ✕
+            </button>
+          </div>
+
+          <form class="url-form" @submit.prevent="handlePreview">
+            <input
+              id="input-remote-url"
+              v-model="remoteUrl"
+              type="url"
+              class="input url-input"
+              placeholder="输入应用地址、mortix-manifest.json 或 .zip 压缩包 URL"
+              required
+            />
+            <button
+              id="btn-preview-url"
+              type="submit"
+              class="btn"
+              :disabled="previewLoading || Boolean(installingKey)"
+            >
+              {{ previewLoading ? '解析中...' : '解析清单' }}
+            </button>
+            <button
+              id="btn-direct-install"
+              type="button"
+              class="btn btn-primary"
+              :disabled="!remoteUrl.trim() || previewLoading || Boolean(installingKey)"
+              @click="handleInstallFromUrl(remoteUrl, 'manual')"
+            >
+              {{ installingKey === 'manual' ? '安装中...' : '直接安装' }}
+            </button>
+          </form>
+
+          <div
+            class="zip-dropzone"
+            :class="{ active: dragOverZip, disabled: previewLoading || Boolean(installingKey) }"
+            @dragover.prevent="dragOverZip = true"
+            @dragleave.prevent="dragOverZip = false"
+            @drop.prevent="handleZipDrop"
+          >
+            <input
+              id="input-local-zip"
+              ref="zipFileInput"
+              type="file"
+              accept=".zip,application/zip,application/x-zip-compressed"
+              hidden
+              @change="handleZipFileChange"
+            />
+            <span class="zip-drop-text">
+              或直接拖入 / 选择本地 <code>.zip</code> 应用压缩包离线导入（无需 CORS）
+            </span>
+            <button
+              id="btn-import-local-zip"
+              type="button"
+              class="btn btn-sm"
+              :disabled="previewLoading || Boolean(installingKey)"
+              @click="triggerZipPicker"
+            >
+              导入本地 .zip
+            </button>
+          </div>
+
+          <p v-if="previewError" class="error-banner">{{ previewError }}</p>
+
+          <div v-if="installingKey === 'manual' && progress" class="progress-box">
+            <div class="progress-meta">
+              <span>{{ progressStatusText }}</span>
+              <span>{{ progressRightLabel }}</span>
+            </div>
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                :class="{
+                  indeterminate:
+                    progress.phase === 'downloading' &&
+                    progress.currentFile === '__zip__' &&
+                    progress.total <= 0,
+                }"
+                :style="
+                  progress.phase === 'downloading' &&
+                  progress.currentFile === '__zip__' &&
+                  progress.total <= 0
+                    ? undefined
+                    : { width: `${progressPercent}%` }
+                "
+              />
+            </div>
+          </div>
+
+          <div v-if="preview" class="preview-card">
+            <AppIcon
+              :src="preview.iconPreviewUrl"
+              :name="preview.manifest.name"
+              :theme-color="preview.manifest.themeColor"
+              :size="52"
+            />
+            <div class="preview-info">
+              <div class="preview-title-row">
+                <strong>{{ preview.manifest.name }}</strong>
+                <span class="version-pill">v{{ preview.manifest.version }}</span>
+                <span class="id-pill">{{ preview.manifest.id }}</span>
+              </div>
+              <p class="preview-desc">{{ preview.manifest.description }}</p>
+              <div class="preview-meta">
+                <span v-if="preview.sourceType === 'zip' && preview.zipBytes">
+                  远程 ZIP · {{ formatBytes(preview.zipBytes) }} ·
+                </span>
+                <span v-else-if="preview.sourceType === 'local-zip' && preview.zipBytes">
+                  本地 ZIP · {{ formatBytes(preview.zipBytes) }} ·
+                </span>
+                <span>共 {{ preview.manifest.files.length }} 个静态资源文件</span>
+                <span v-if="preview.manifest.permissions?.length">
+                  · 权限：{{ preview.manifest.permissions.join(', ') }}
+                </span>
+              </div>
+            </div>
+            <button
+              id="btn-confirm-preview-install"
+              type="button"
+              class="btn btn-primary"
+              :disabled="Boolean(installingKey)"
+              @click="handleConfirmPreviewInstall"
+            >
+              {{
+                installedMap.has(preview.manifest.id)
+                  ? installedMap.get(preview.manifest.id)?.manifest.version === preview.manifest.version
+                    ? '重新缓存'
+                    : '更新应用'
+                  : '立即安装'
+              }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -762,6 +777,39 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.section-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.manual-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.manual-modal {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
 
 .page-title {
@@ -859,33 +907,6 @@ onMounted(() => {
   border-radius: 4px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  color: var(--text-primary);
-}
-
-.example-chips {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.chip-label {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.chip-btn {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.chip-btn:hover {
-  border-color: var(--border-strong);
   color: var(--text-primary);
 }
 

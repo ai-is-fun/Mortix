@@ -19,6 +19,8 @@ interface ToastItem {
   variant: 'info' | 'success' | 'warning' | 'error'
 }
 
+const embedded =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === '1'
 const booting = ref(true)
 const user = ref<{ id: string; username: string; displayName: string | null; role: string } | null>(null)
 const activeTab = ref<TabKey>('overview')
@@ -99,6 +101,9 @@ async function handleLogout() {
   user.value = null
   stats.value = null
   loginUsername.value = ''
+  if (embedded && typeof window !== 'undefined' && window.parent !== window) {
+    window.parent.postMessage({ type: 'mortix-admin:logout' }, window.location.origin)
+  }
 }
 
 function switchTab(tab: TabKey) {
@@ -156,8 +161,7 @@ onMounted(() => {
       </form>
 
       <p class="login-hint">
-        首次部署可通过环境变量 <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>
-        自动初始化管理员账号。普通用户请前往 Mortix 壳登录。
+        管理员账号由部署配置初始化。普通用户请前往 Mortix 登录。
       </p>
       <a class="back-link" href="../shell/">← 返回 Mortix</a>
     </div>
@@ -176,14 +180,14 @@ onMounted(() => {
     </div>
   </div>
 
-  <div v-else class="admin-shell">
+  <div v-else class="admin-shell" :class="{ embedded }">
     <header class="admin-header">
       <div class="header-inner">
         <div class="header-brand">
           <div class="brand-mark small">M</div>
           <div class="header-title">
             <strong>Mortix 管理中心</strong>
-            <span class="header-sub">Cloudflare Workers · D1 · R2</span>
+            <span class="header-sub">账号管理 · 应用分发 · 权限授权</span>
           </div>
         </div>
 
@@ -224,7 +228,7 @@ onMounted(() => {
 
         <div class="header-user">
           <span class="header-username">{{ user.displayName || user.username }}</span>
-          <a class="btn btn-sm btn-ghost" href="../shell/">打开 Mortix</a>
+          <a class="btn btn-sm btn-ghost header-open-shell" href="../shell/">打开 Mortix</a>
           <button class="btn btn-sm btn-ghost" type="button" @click="handleLogout">退出</button>
         </div>
       </div>
@@ -270,10 +274,10 @@ onMounted(() => {
             <ul>
               <li><span class="badge badge-public">public</span> 所有用户可直接看到并安装</li>
               <li><span class="badge badge-protected">protected</span> 所有人可见，登录并获管理员授权后才可安装</li>
-              <li><span class="badge badge-private">private</span> 仅被授权用户可见并可安装</li>
+              <li><span class="badge badge-private">private</span> 仅管理员、安装员或被授权用户可见并可安装</li>
             </ul>
             <p class="muted">
-              未登录用户始终可以在 Mortix 壳中通过远程 URL 或本地 .zip 自行安装应用，不受管理中心限制。
+              安装员角色可查看并安装全部应用；未登录用户始终可以在 Mortix 中通过远程 URL 或本地 .zip 自行安装应用。
             </p>
           </div>
           <div class="surface-card info-card">
@@ -415,6 +419,19 @@ onMounted(() => {
 
 .admin-shell {
   min-height: 100vh;
+}
+
+.admin-shell.embedded {
+  min-height: 0;
+}
+
+.admin-shell.embedded .header-brand,
+.admin-shell.embedded .header-open-shell {
+  display: none;
+}
+
+.admin-shell.embedded .admin-main {
+  padding-top: 18px;
 }
 
 .admin-header {

@@ -117,7 +117,7 @@ export function computeAccess(
   user: AuthUser | null,
   grantedAppIds: Set<string>,
 ): AccessInfo {
-  if (user?.role === 'admin') {
+  if (user?.role === 'admin' || user?.role === 'installer') {
     return { canSee: true, canInstall: true, granted: true, grantRequired: false }
   }
   const granted = grantedAppIds.has(app.id)

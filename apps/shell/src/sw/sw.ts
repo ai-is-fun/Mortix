@@ -291,7 +291,6 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
 
   if (
     relPath === 'sw.js' ||
-    relPath.startsWith('store/') ||
     relPath.startsWith('api/') ||
     relPath.startsWith('admin/')
   ) {

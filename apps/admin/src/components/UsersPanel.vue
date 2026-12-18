@@ -9,7 +9,14 @@ import {
   replaceUserGrants,
   updateUser,
 } from '../api.js'
-import type { AdminApp, AdminUser, UserRole, UserStatus } from '../types.js'
+import {
+  userRoleBadgeClass,
+  userRoleLabel,
+  type AdminApp,
+  type AdminUser,
+  type UserRole,
+  type UserStatus,
+} from '../types.js'
 
 const emit = defineEmits<{
   (e: 'notify', message: string, variant?: 'info' | 'success' | 'warning' | 'error'): void
@@ -217,7 +224,7 @@ onMounted(() => {
       <div>
         <h1 class="page-title">用户管理</h1>
         <p class="page-subtitle">
-          创建与维护 Mortix 账号，配置管理员角色、账号状态以及可访问的应用授权。
+          创建与维护 Mortix 账号，配置用户角色、账号状态以及可访问的应用授权。安装员默认可查看并安装全部应用。
         </p>
       </div>
       <div class="head-actions">
@@ -267,8 +274,8 @@ onMounted(() => {
                 </div>
               </td>
               <td>
-                <span class="badge" :class="user.role === 'admin' ? 'badge-admin' : ''">
-                  {{ user.role === 'admin' ? '管理员' : '普通用户' }}
+                <span class="badge" :class="userRoleBadgeClass(user.role)">
+                  {{ userRoleLabel(user.role) }}
                 </span>
               </td>
               <td>
@@ -348,6 +355,7 @@ onMounted(() => {
                 <span class="field-label">角色</span>
                 <select v-model="createForm.role" class="select">
                   <option value="user">普通用户</option>
+                  <option value="installer">安装员（可安装全部应用）</option>
                   <option value="admin">管理员</option>
                 </select>
               </label>
@@ -382,6 +390,7 @@ onMounted(() => {
                 <span class="field-label">角色</span>
                 <select v-model="editForm.role" class="select">
                   <option value="user">普通用户</option>
+                  <option value="installer">安装员（可安装全部应用）</option>
                   <option value="admin">管理员</option>
                 </select>
               </label>
@@ -421,7 +430,7 @@ onMounted(() => {
             <div>
               <h2 class="modal-title">应用授权：{{ grantsUser.username }}</h2>
               <p class="modal-sub">
-                勾选后：protected 应用可安装，private 应用可见并可安装。
+                勾选后：protected 应用可安装，private 应用可见并可安装。管理员和安装员无需单独授权即可访问全部应用。
               </p>
             </div>
             <button class="btn btn-sm btn-ghost" type="button" @click="grantsUser = null">✕</button>

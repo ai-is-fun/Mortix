@@ -31,7 +31,11 @@ import {
 } from './apps.js'
 import { handleSyncPull, handleSyncPush } from './sync.js'
 import { ensureSchema } from './db.js'
-import { handleAdminGetSettings, handleAdminUpdateSettings } from './settings.js'
+import {
+  handleAdminGetSettings,
+  handleAdminUpdateSettings,
+  handlePublicAuthConfig,
+} from './settings.js'
 
 function decodeParam(value: string): string {
   try {
@@ -56,6 +60,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
   if (pathname === '/api/auth/me' && method === 'GET') {
     return handleMe(request, env)
+  }
+  if (pathname === '/api/auth/config' && method === 'GET') {
+    return handlePublicAuthConfig(env)
   }
 
   if (pathname === '/api/sync/push' && method === 'POST') {

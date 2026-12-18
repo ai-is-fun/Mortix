@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { MortixAccount } from '@mortix/sdk'
-import { loginAccount, registerAccount } from '../core/api.js'
+import {
+  authConfigLoaded,
+  loginAccount,
+  refreshAuthConfig,
+  registerAccount,
+  registrationEnabled,
+} from '../core/api.js'
 import { withBase } from '../core/base-url.js'
 
 const emit = defineEmits<{
@@ -17,11 +23,26 @@ const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
 const adminUrl = withBase('admin/')
 
+const canRegister = computed(() => authConfigLoaded.value && registrationEnabled.value)
+
 function switchMode(next: 'login' | 'register') {
   if (submitting.value) return
+  if (next === 'register' && !canRegister.value) return
   mode.value = next
   errorMessage.value = null
 }
+
+onMounted(() => {
+  void refreshAuthConfig().then((allowed) => {
+    if (!allowed) mode.value = 'login'
+  })
+})
+
+watch(canRegister, (allowed) => {
+  if (!allowed && mode.value === 'register') {
+    mode.value = 'login'
+  }
+})
 
 async function handleSubmit() {
   if (submitting.value) return
@@ -58,9 +79,11 @@ async function handleSubmit() {
     <div class="auth-modal" role="dialog" aria-modal="true" aria-label="Mortix 账号登录">
       <header class="modal-head">
         <div>
-          <h2 class="modal-title">{{ mode === 'login' ? '登录 Mortix 账号' : '注册 Mortix 账号' }}</h2>
+          <h2 class="modal-title">
+            {{ mode === 'login' || !canRegister ? '登录 Mortix 账号' : '注册 Mortix 账号' }}
+          </h2>
           <p class="modal-sub">
-            登录后即可启用跨设备数据同步，并获取管理中心分配的应用授权。不登录也不影响本地离线使用。
+            登录后即可使用账号相关能力并获取管理中心分配的应用授权。不登录也不影响本地离线使用。
           </p>
         </div>
         <button
@@ -74,7 +97,7 @@ async function handleSubmit() {
         </button>
       </header>
 
-      <div class="mode-tabs">
+      <div v-if="canRegister" class="mode-tabs">
         <button
           type="button"
           class="mode-tab"
@@ -106,7 +129,7 @@ async function handleSubmit() {
           />
         </label>
 
-        <label v-if="mode === 'register'" class="field">
+        <label v-if="mode === 'register' && canRegister" class="field">
           <span class="field-label">显示名称（可选）</span>
           <input v-model="displayName" type="text" class="input" placeholder="例如：张三" />
         </label>
@@ -130,8 +153,8 @@ async function handleSubmit() {
             submitting
               ? '请稍候...'
               : mode === 'login'
-                ? '登录并开启同步'
-                : '注册并开启同步'
+                ? '登录'
+                : '注册并登录'
           }}
         </button>
       </form>

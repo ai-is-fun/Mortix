@@ -1,4 +1,4 @@
-import type { AuthUser, Env, UserRow } from './types.js'
+import type { AuthUser, Env, UserRole, UserRow } from './types.js'
 import {
   hashPassword,
   HttpError,
@@ -12,9 +12,9 @@ interface AdminUserView extends AuthUser {
   grantedAppIds: string[]
 }
 
-function parseRole(raw: unknown): 'admin' | 'user' {
-  if (raw === 'admin' || raw === 'user') return raw
-  throw new HttpError(400, 'role 只能为 admin 或 user', 'invalid_role')
+export function parseRole(raw: unknown): UserRole {
+  if (raw === 'admin' || raw === 'installer' || raw === 'user') return raw
+  throw new HttpError(400, 'role 只能为 admin、installer 或 user', 'invalid_role')
 }
 
 function parseStatus(raw: unknown): 'active' | 'disabled' {

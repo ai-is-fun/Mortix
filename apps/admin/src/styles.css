@@ -226,6 +226,12 @@ a {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
 }
 
+.badge-installer {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--border));
+}
+
 .badge-active {
   color: var(--success);
   background: var(--success-soft);

@@ -10,7 +10,13 @@ import {
   updateApp,
   uploadApp,
 } from '../api.js'
-import type { AdminApp, AdminUser, AppVisibility } from '../types.js'
+import {
+  userRoleBadgeClass,
+  userRoleLabel,
+  type AdminApp,
+  type AdminUser,
+  type AppVisibility,
+} from '../types.js'
 
 const emit = defineEmits<{
   (e: 'notify', message: string, variant?: 'info' | 'success' | 'warning' | 'error'): void
@@ -40,7 +46,7 @@ const grantsError = ref<string | null>(null)
 const visibilityOptions: { value: AppVisibility; label: string; hint: string }[] = [
   { value: 'public', label: 'public · 公开', hint: '所有用户可见并可直接安装' },
   { value: 'protected', label: 'protected · 授权可装', hint: '所有人可见，登录并授权后允许安装' },
-  { value: 'private', label: 'private · 私有', hint: '仅授权用户可见并可安装' },
+  { value: 'private', label: 'private · 私有', hint: '仅管理员、安装员或授权用户可见并可安装' },
 ]
 
 const uploadVisibilityHint = computed(
@@ -408,15 +414,15 @@ onMounted(() => {
                   <div class="grant-title-row">
                     <strong>{{ user.username }}</strong>
                     <span class="muted">{{ user.displayName || '未设置显示名称' }}</span>
-                    <span class="badge" :class="user.role === 'admin' ? 'badge-admin' : ''">
-                      {{ user.role === 'admin' ? '管理员' : '普通用户' }}
+                    <span class="badge" :class="userRoleBadgeClass(user.role)">
+                      {{ userRoleLabel(user.role) }}
                     </span>
                   </div>
                 </div>
               </label>
             </div>
             <p class="field-hint">
-              管理员始终可以查看并安装全部应用；此处授权主要用于普通用户。
+              管理员和安装员始终可以查看并安装全部应用；此处授权主要用于普通用户。
             </p>
             <p v-if="grantsError" class="error-banner">{{ grantsError }}</p>
             <div class="modal-foot">

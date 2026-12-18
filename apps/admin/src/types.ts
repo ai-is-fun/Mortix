@@ -1,4 +1,16 @@
-export type UserRole = 'admin' | 'user'
+export type UserRole = 'admin' | 'installer' | 'user'
+
+export function userRoleLabel(role: UserRole | string): string {
+  if (role === 'admin') return '管理员'
+  if (role === 'installer') return '安装员'
+  return '普通用户'
+}
+
+export function userRoleBadgeClass(role: UserRole | string): string {
+  if (role === 'admin') return 'badge-admin'
+  if (role === 'installer') return 'badge-installer'
+  return ''
+}
 export type UserStatus = 'active' | 'disabled'
 export type AppVisibility = 'public' | 'protected' | 'private'
 

@@ -83,6 +83,11 @@ export async function getEffectiveSettings(env: Env): Promise<ResolvedSettings> 
   return resolveSettings(env, res.results ?? [])
 }
 
+export async function handlePublicAuthConfig(env: Env): Promise<Response> {
+  const resolved = await getEffectiveSettings(env)
+  return jsonResponse({ ok: true, allowRegistration: resolved.settings.allowRegistration })
+}
+
 export async function handleAdminGetSettings(env: Env): Promise<Response> {
   const resolved = await getEffectiveSettings(env)
   return jsonResponse({ ok: true, ...resolved })

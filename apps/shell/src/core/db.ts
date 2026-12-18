@@ -4,8 +4,6 @@ import {
   type InstalledAppRecord,
   type MortixRegistryIndex,
 } from '@mortix/sdk'
-import { getDefaultRegistryUrl } from './base-url.js'
-
 const LEGACY_LOCALHOST_REGISTRY_URL = 'http://localhost:4174/registry.json'
 
 export interface RegistryRecord {
@@ -140,48 +138,30 @@ export async function deleteRegistry(url: string): Promise<void> {
   })
 }
 
-export async function ensureDefaultRegistry(): Promise<RegistryRecord[]> {
-  const defaultUrl = getDefaultRegistryUrl()
+export async function pruneLegacyRegistries(): Promise<RegistryRecord[]> {
   const existing = await listRegistries()
-  if (existing.length > 0) {
-    let migrated = false
-    const updated: RegistryRecord[] = []
-    for (const entry of existing) {
-      const isLegacyLocal = entry.url === LEGACY_LOCALHOST_REGISTRY_URL
-      let isLegacyDemoStore = false
-      try {
-        isLegacyDemoStore = new URL(entry.url).pathname.endsWith('/demo-store/registry.json')
-      } catch {
-        // ignore invalid URL
+  const kept: RegistryRecord[] = []
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : ''
+  for (const entry of existing) {
+    let isBuiltIn = entry.url === LEGACY_LOCALHOST_REGISTRY_URL
+    try {
+      const url = new URL(entry.url)
+      if (url.origin === currentOrigin && url.pathname.endsWith('/store/registry.json')) {
+        isBuiltIn = true
       }
-
-      if ((isLegacyLocal || isLegacyDemoStore) && entry.url !== defaultUrl) {
-        await deleteRegistry(entry.url)
-        migrated = true
-      } else {
-        updated.push(entry)
+      if (url.pathname.endsWith('/demo-store/registry.json')) {
+        isBuiltIn = true
       }
+    } catch {
+      // keep malformed entries so users can remove them manually
     }
-
-    if (migrated) {
-      if (!updated.some((r) => r.url === defaultUrl)) {
-        const replacement: RegistryRecord = {
-          url: defaultUrl,
-          addedAt: Date.now(),
-        }
-        await saveRegistry(replacement)
-        updated.unshift(replacement)
-      }
-      return updated
+    if (isBuiltIn) {
+      await deleteRegistry(entry.url)
+    } else {
+      kept.push(entry)
     }
-    return existing
   }
-  const seeded: RegistryRecord = {
-    url: defaultUrl,
-    addedAt: Date.now(),
-  }
-  await saveRegistry(seeded)
-  return [seeded]
+  return kept
 }
 
 export async function getSetting<T = unknown>(key: string): Promise<T | undefined> {

@@ -19,18 +19,3 @@ export function getAppRouteBase(appId: string): string {
   return `${getMortixBasePath()}${prefix}${appId}/`
 }
 
-export function getDefaultRegistryUrl(): string {
-  const configured =
-    typeof import.meta !== 'undefined' &&
-    typeof import.meta.env !== 'undefined' &&
-    typeof import.meta.env.VITE_DEFAULT_REGISTRY_URL === 'string'
-      ? import.meta.env.VITE_DEFAULT_REGISTRY_URL.trim()
-      : ''
-  if (configured) {
-    return configured
-  }
-  if (typeof window === 'undefined') {
-    return 'http://localhost:4173/store/registry.json'
-  }
-  return new URL(withBase('store/registry.json'), window.location.origin).toString()
-}

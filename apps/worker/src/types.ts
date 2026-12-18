@@ -8,7 +8,7 @@ export interface Env {
   SESSION_TTL_DAYS?: string
 }
 
-export type UserRole = 'admin' | 'user'
+export type UserRole = 'admin' | 'installer' | 'user'
 export type UserStatus = 'active' | 'disabled'
 export type AppVisibility = 'public' | 'protected' | 'private'
 

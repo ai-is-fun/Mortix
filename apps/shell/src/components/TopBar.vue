@@ -11,7 +11,7 @@ import {
 } from '../core/pwa.js'
 import { pushToast } from '../core/toasts.js'
 
-export type ShellTab = 'launcher' | 'store'
+export type ShellTab = 'launcher' | 'store' | 'admin'
 
 defineProps<{
   activeTab: ShellTab
@@ -26,8 +26,6 @@ const emit = defineEmits<{
   (e: 'login'): void
   (e: 'logout'): void
 }>()
-
-const adminUrl = withBase('admin/')
 
 const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: '跟随系统' },
@@ -114,24 +112,24 @@ function cycleTheme(current: ThemeMode) {
         >
           发现与安装
         </button>
+        <button
+          v-if="user?.role === 'admin'"
+          id="tab-admin"
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'admin' }"
+          @click="emit('update:activeTab', 'admin')"
+        >
+          管理中心
+        </button>
       </nav>
 
       <div class="topbar-actions">
         <template v-if="user">
-          <span class="account-pill" :title="`已登录：${user.username}，数据同步已开启`">
+          <span class="account-pill" :title="`已登录：${user.username}`">
             <span class="account-dot" />
             <span class="account-name">{{ user.displayName || user.username }}</span>
           </span>
-          <a
-            v-if="user.role === 'admin'"
-            id="link-admin-center"
-            class="btn btn-sm"
-            :href="adminUrl"
-            target="_blank"
-            rel="noopener"
-          >
-            管理中心
-          </a>
           <button
             id="btn-logout"
             type="button"
@@ -148,7 +146,7 @@ function cycleTheme(current: ThemeMode) {
           class="btn btn-sm btn-primary"
           @click="emit('login')"
         >
-          登录 / 同步
+          登录
         </button>
         <button
           v-if="canInstallShell"

@@ -32,6 +32,24 @@ describe('app visibility access rules', () => {
     expect(granted.canInstall).toBe(true)
   })
 
+  it('lets installer role view and install every app without grants', () => {
+    const installer = {
+      id: 'usr_installer',
+      username: 'installer',
+      displayName: null,
+      role: 'installer' as const,
+      status: 'active' as const,
+      createdAt: 0,
+      lastLoginAt: null,
+    }
+    for (const visibility of ['public', 'protected', 'private'] as const) {
+      const access = computeAccess({ id: 'demo', visibility }, installer, new Set())
+      expect(access.canSee).toBe(true)
+      expect(access.canInstall).toBe(true)
+      expect(access.grantRequired).toBe(false)
+    }
+  })
+
   it('lets granted logged-in users install protected apps', () => {
     const user = {
       id: 'usr_1',

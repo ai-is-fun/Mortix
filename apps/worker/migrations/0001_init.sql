@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      TEXT NOT NULL UNIQUE,
   display_name  TEXT,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'user',      -- 'admin' | 'user'
+  role          TEXT NOT NULL DEFAULT 'user',      -- 'admin' | 'installer' | 'user'
   status        TEXT NOT NULL DEFAULT 'active',    -- 'active' | 'disabled'
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,

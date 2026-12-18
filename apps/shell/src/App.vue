@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord, MortixAccount, MortixAppManifest, ThemeMode } from '@mortix/sdk'
 import {
   currentUser,
   logoutAccount,
   refreshAuth,
+  refreshAuthConfig,
 } from './core/api.js'
+import { withBase } from './core/base-url.js'
 import {
-  ensureDefaultRegistry,
   listInstalledApps,
   listRegistries,
+  pruneLegacyRegistries,
   type RegistryRecord,
 } from './core/db.js'
 import { createHostBridge } from './core/host-bridge.js'
@@ -55,6 +57,7 @@ const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
+const adminEmbedUrl = withBase('admin/?embed=1')
 
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
@@ -201,14 +204,33 @@ function handleChangeTheme(mode: ThemeMode) {
 
 async function handleAuthenticated(user: MortixAccount) {
   showAuthModal.value = false
-  pushToast(`已登录：${user.displayName || user.username}，数据同步已开启`, 'success')
+  pushToast(`已登录：${user.displayName || user.username}`, 'success')
   await flushAllAppOutbox(installedApps.value.map((app) => app.id))
 }
 
 async function handleLogout() {
   await logoutAccount()
+  if (activeTab.value === 'admin') {
+    activeTab.value = 'launcher'
+  }
   pushToast('已退出登录，本地离线使用不受影响', 'info')
 }
+
+function handleAdminMessage(event: MessageEvent) {
+  if (event.origin !== window.location.origin) return
+  const data = event.data as { type?: unknown } | null
+  if (data?.type !== 'mortix-admin:logout') return
+  void handleLogout()
+}
+
+watch(
+  () => currentUser.value?.role,
+  (role) => {
+    if (activeTab.value === 'admin' && role !== 'admin') {
+      activeTab.value = 'launcher'
+    }
+  },
+)
 
 function handleResumeSync() {
   if (!currentUser.value || installedApps.value.length === 0) return
@@ -219,7 +241,7 @@ onMounted(async () => {
   await initTheme((theme) => hostBridge.notifyThemeChange(theme))
   await initPwa()
   try {
-    registries.value = await ensureDefaultRegistry()
+    registries.value = await pruneLegacyRegistries()
     await reloadApps()
   } catch (err) {
     pushToast(
@@ -232,9 +254,11 @@ onMounted(async () => {
       void flushAllAppOutbox(installedApps.value.map((app) => app.id))
     }
   })
+  void refreshAuthConfig()
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleResumeSync)
     window.addEventListener('focus', handleResumeSync)
+    window.addEventListener('message', handleAdminMessage)
   }
 
   const requestedAppId = new URLSearchParams(window.location.search).get('app')
@@ -253,6 +277,7 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)
     window.removeEventListener('focus', handleResumeSync)
+    window.removeEventListener('message', handleAdminMessage)
   }
 })
 </script>
@@ -280,7 +305,7 @@ onBeforeUnmount(() => {
       @logout="handleLogout"
     />
 
-    <main class="shell-main">
+    <main class="shell-main" :class="{ 'shell-main-admin': activeTab === 'admin' }">
       <div
         v-if="!runtimeCapabilities.ok"
         id="runtime-warning-banner"
@@ -301,8 +326,17 @@ onBeforeUnmount(() => {
         </a>
       </div>
 
+      <div v-if="activeTab === 'admin' && currentUser?.role === 'admin'" class="admin-embed">
+        <iframe
+          id="admin-center-frame"
+          class="admin-frame"
+          :src="adminEmbedUrl"
+          title="Mortix 管理中心"
+        />
+      </div>
+
       <AppLauncher
-        v-if="activeTab === 'launcher'"
+        v-else-if="activeTab === 'launcher' || activeTab === 'admin'"
         :apps="installedApps"
         :checking-app-id="checkingAppId"
         @open="openApp"
@@ -360,6 +394,25 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.shell-main-admin {
+  max-width: 1240px;
+  padding-top: 16px;
+}
+
+.admin-embed {
+  width: 100%;
+}
+
+.admin-frame {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 128px);
+  min-height: 680px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+}
+
 .runtime-banner {
   margin-bottom: 18px;
   padding: 14px 16px;

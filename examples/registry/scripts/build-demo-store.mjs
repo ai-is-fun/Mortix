@@ -163,7 +163,7 @@ async function main() {
 
   const registryIndex = {
     schemaVersion: 1,
-    name: 'Mortix 官方应用商店',
+    name: 'Mortix 示例应用商店',
     description: 'Mortix 官方维护的轻量离线 Web 应用目录。',
     updatedAt: new Date().toISOString(),
     apps: registryApps,
