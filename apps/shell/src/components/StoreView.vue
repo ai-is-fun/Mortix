@@ -368,9 +368,9 @@ onMounted(() => {
         <div>
           <h2 class="panel-title">Mortix 应用中心</h2>
           <p class="panel-sub">
-            由管理员上传并维护的应用目录。公开应用可直接安装；受保护或私有应用需要管理员授权。
+            由管理员上传并维护的应用目录。公开应用可直接安装；受保护应用登录并获管理员授权后可安装；私有应用仅授权用户可见。
             <template v-if="!currentUser">
-              登录后可查看受保护应用并开启跨设备数据同步。
+              未登录可浏览公开和受保护应用，登录后可开启跨设备数据同步并获取应用授权。
             </template>
           </p>
         </div>
@@ -458,7 +458,7 @@ onMounted(() => {
                   !app.access.canInstall
                     ? currentUser
                       ? '需管理员授权'
-                      : '登录后查看授权'
+                      : '需登录授权'
                     : installingKey === `cloud:${app.id}`
                       ? '缓存中...'
                       : getCloudAppState(app) === 'update'
