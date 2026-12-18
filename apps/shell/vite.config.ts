@@ -106,16 +106,16 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           return
         }
 
-        if (pathname === '/shell') {
+        if (pathname === '/shell' || pathname.startsWith('/shell/')) {
           res.statusCode = 302
-          res.setHeader('Location', `/shell/${qs}`)
+          res.setHeader('Location', `/my/${qs}`)
           res.end()
           return
         }
 
         if (pathname === '/p' || pathname === '/p/') {
           res.statusCode = 302
-          res.setHeader('Location', `/shell/${qs}`)
+          res.setHeader('Location', `/my/${qs}`)
           res.end()
           return
         }
@@ -125,13 +125,24 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           return
         }
 
-        if (
-          pathname === '/shell/favicon.svg' ||
-          pathname === '/shell/shell-manifest.webmanifest' ||
-          pathname.startsWith('/shell/icons/')
+        if (pathname === '/my' || pathname === '/admin') {
+          res.statusCode = 302
+          res.setHeader('Location', `${pathname}/${qs}`)
+          res.end()
+          return
+        }
+
+        const routeAssetMatch = pathname.match(
+          /^\/(?:my|admin)\/(favicon\.svg|shell-manifest\.webmanifest|icons\/.+)$/,
+        )
+        if (routeAssetMatch) {
+          req.url = `/${routeAssetMatch[1]}${qs}`
+        } else if (
+          pathname === '/my/' ||
+          pathname === '/admin/' ||
+          pathname === '/my/index.html' ||
+          pathname === '/admin/index.html'
         ) {
-          req.url = `${pathname.slice('/shell'.length)}${qs}`
-        } else if (pathname === '/shell/' || (pathname.startsWith('/shell/') && !pathname.includes('.'))) {
           req.url = `/index.html${qs}`
         }
 
@@ -144,16 +155,23 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
 
-        if (pathname === '/shell') {
+        if (pathname === '/shell' || pathname.startsWith('/shell/')) {
           res.statusCode = 302
-          res.setHeader('Location', `/shell/${qs}`)
+          res.setHeader('Location', `/my/${qs}`)
+          res.end()
+          return
+        }
+
+        if (pathname === '/my' || pathname === '/admin') {
+          res.statusCode = 302
+          res.setHeader('Location', `${pathname}/${qs}`)
           res.end()
           return
         }
 
         if (pathname === '/p' || pathname === '/p/') {
           res.statusCode = 302
-          res.setHeader('Location', `/shell/${qs}`)
+          res.setHeader('Location', `/my/${qs}`)
           res.end()
           return
         }
@@ -168,24 +186,31 @@ function mortixShellSwPlugin(buildId: string): Plugin {
     },
     async closeBundle() {
       const rootIndexPath = path.join(outDir, 'index.html')
-      const shellDir = path.join(outDir, 'shell')
-      const shellIndexPath = path.join(shellDir, 'index.html')
 
       const builtHtml = await fs.readFile(rootIndexPath, 'utf8')
-      const shellHtml = builtHtml.replace(
+      const nestedHtml = builtHtml.replace(
         /(href|src)=["']\.\/(assets\/|icons\/|favicon\.svg|shell-manifest\.webmanifest)/g,
         '$1="../$2',
       )
 
-      await fs.mkdir(shellDir, { recursive: true })
-      await fs.writeFile(shellIndexPath, shellHtml, 'utf8')
+      for (const routeDir of ['my', 'admin']) {
+        const dir = path.join(outDir, routeDir)
+        await fs.mkdir(dir, { recursive: true })
+        await fs.writeFile(path.join(dir, 'index.html'), nestedHtml, 'utf8')
+      }
 
       const files = (await collectPrecacheFiles(outDir, outDir)).sort()
       const precacheUrls = Array.from(
         new Set([
           '',
-          'shell/',
-          ...files.filter((rel) => rel !== 'index.html' && rel !== 'shell/index.html'),
+          'my/',
+          'admin/',
+          ...files.filter(
+            (rel) =>
+              rel !== 'index.html' &&
+              rel !== 'my/index.html' &&
+              rel !== 'admin/index.html',
+          ),
         ]),
       )
 

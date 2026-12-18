@@ -1,3 +1,4 @@
+import { withBase } from '../core/base-url.js'
 import type {
   AdminApp,
   AdminUser,
@@ -21,20 +22,8 @@ export class ApiError extends Error {
   }
 }
 
-function resolveApiBase(): string {
-  if (typeof window === 'undefined') return ''
-  const pathname = window.location.pathname || '/'
-  const match = pathname.match(/^(.*?)\/admin(?:\/|$)/)
-  if (match) {
-    return (match[1] ?? '').replace(/\/+$/, '')
-  }
-  return ''
-}
-
 export function apiUrl(path: string): string {
-  const base = resolveApiBase()
-  const clean = path.startsWith('/') ? path : `/${path}`
-  return `${base}${clean}`
+  return withBase(path)
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

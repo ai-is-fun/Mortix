@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { MortixAccount, ThemeMode } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
 import {
@@ -13,8 +13,8 @@ import { pushToast } from '../core/toasts.js'
 
 export type ShellTab = 'launcher' | 'store' | 'admin'
 
-defineProps<{
-  activeTab: ShellTab
+const props = defineProps<{
+  activeTab: ShellTab | null
   installedCount: number
   themeMode: ThemeMode
   user: MortixAccount | null
@@ -22,6 +22,7 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:activeTab', tab: ShellTab): void
+  (e: 'home'): void
   (e: 'changeTheme', mode: ThemeMode): void
   (e: 'login'): void
   (e: 'logout'): void
@@ -35,6 +36,21 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
 
 const logoSrc = withBase('favicon.svg')
 const shellVersion = SHELL_APP_VERSION
+const accountMenuOpen = ref(false)
+const accountMenuRef = ref<HTMLElement | null>(null)
+
+const themeLabel = computed(
+  () => themeOptions.find((item) => item.value === props.themeMode)?.label ?? '跟随系统',
+)
+
+const userDisplayName = computed(() => props.user?.displayName || props.user?.username || '')
+const userInitial = computed(() => userDisplayName.value.slice(0, 1).toUpperCase())
+
+const roleLabel = computed(() => {
+  if (props.user?.role === 'admin') return '管理员'
+  if (props.user?.role === 'installer') return '安装员'
+  return '普通用户'
+})
 
 const alertPill = computed(() => {
   if (!isOnline.value) {
@@ -68,14 +84,58 @@ function cycleTheme(current: ThemeMode) {
     emit('changeTheme', next.value)
   }
 }
+
+function toggleAccountMenu() {
+  accountMenuOpen.value = !accountMenuOpen.value
+}
+
+function openAdminCenter() {
+  accountMenuOpen.value = false
+  emit('update:activeTab', 'admin')
+}
+
+function handleLogout() {
+  accountMenuOpen.value = false
+  emit('logout')
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  if (!accountMenuOpen.value) return
+  const root = accountMenuRef.value
+  if (root && event.target instanceof Node && root.contains(event.target)) return
+  accountMenuOpen.value = false
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    accountMenuOpen.value = false
+  }
+}
+
+watch(
+  () => props.user,
+  () => {
+    accountMenuOpen.value = false
+  },
+)
+
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
+  document.addEventListener('keydown', handleDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('keydown', handleDocumentKeydown)
+})
 </script>
 
 <template>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand" @click="emit('update:activeTab', 'launcher')">
+      <button type="button" class="brand brand-btn" aria-label="返回 Mortix 首页" @click="emit('home')">
         <img :src="logoSrc" alt="Mortix" class="brand-logo" width="28" height="28" />
-        <div class="brand-text">
+        <span class="brand-text">
           <span class="brand-name">Mortix</span>
           <span id="shell-version-badge" class="version-pill" :title="`Mortix v${shellVersion}`">
             v{{ shellVersion }}
@@ -89,8 +149,8 @@ function cycleTheme(current: ThemeMode) {
             <span class="dot" />
             {{ alertPill.label }}
           </span>
-        </div>
-      </div>
+        </span>
+      </button>
 
       <nav class="nav-tabs" aria-label="主导航">
         <button
@@ -125,29 +185,6 @@ function cycleTheme(current: ThemeMode) {
       </nav>
 
       <div class="topbar-actions">
-        <template v-if="user">
-          <span class="account-pill" :title="`已登录：${user.username}`">
-            <span class="account-dot" />
-            <span class="account-name">{{ user.displayName || user.username }}</span>
-          </span>
-          <button
-            id="btn-logout"
-            type="button"
-            class="btn btn-sm btn-ghost"
-            @click="emit('logout')"
-          >
-            退出
-          </button>
-        </template>
-        <button
-          v-else
-          id="btn-login"
-          type="button"
-          class="btn btn-sm btn-primary"
-          @click="emit('login')"
-        >
-          登录
-        </button>
         <button
           v-if="canInstallShell"
           id="btn-install-shell"
@@ -160,11 +197,118 @@ function cycleTheme(current: ThemeMode) {
         <button
           id="btn-theme-cycle"
           type="button"
-          class="btn btn-sm"
-          :title="`切换外观（当前：${themeOptions.find((t) => t.value === themeMode)?.label}）`"
+          class="icon-btn"
+          :title="`切换外观（当前：${themeLabel}）`"
+          :aria-label="`切换外观，当前${themeLabel}`"
           @click="cycleTheme(themeMode)"
         >
-          {{ themeMode === 'dark' ? '深色' : themeMode === 'light' ? '浅色' : '自动主题' }}
+          <svg
+            v-if="themeMode === 'dark'"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+          </svg>
+          <svg
+            v-else-if="themeMode === 'light'"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42" />
+          </svg>
+          <svg
+            v-else
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect x="3" y="4" width="18" height="12" rx="2" />
+            <path d="M8 20h8M12 16v4" />
+          </svg>
+        </button>
+
+        <div v-if="user" ref="accountMenuRef" class="account-menu">
+          <button
+            id="btn-account-menu"
+            type="button"
+            class="account-trigger"
+            aria-haspopup="menu"
+            :aria-expanded="accountMenuOpen"
+            :title="`已登录：${user.username}`"
+            @click.stop="toggleAccountMenu"
+          >
+            <span class="account-avatar">{{ userInitial }}</span>
+            <span class="account-name">{{ userDisplayName }}</span>
+            <svg
+              class="account-chevron"
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div v-if="accountMenuOpen" class="account-dropdown" role="menu">
+            <div class="account-meta">
+              <strong>{{ userDisplayName }}</strong>
+              <span>@{{ user.username }} · {{ roleLabel }}</span>
+            </div>
+            <button
+              v-if="user.role === 'admin'"
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              @click="openAdminCenter"
+            >
+              管理中心
+            </button>
+            <button
+              id="btn-logout"
+              type="button"
+              class="menu-item danger"
+              role="menuitem"
+              @click="handleLogout"
+            >
+              退出登录
+            </button>
+          </div>
+        </div>
+
+        <button
+          v-else
+          id="btn-login"
+          type="button"
+          class="btn btn-sm btn-primary"
+          @click="emit('login')"
+        >
+          登录
         </button>
       </div>
     </div>
@@ -183,7 +327,7 @@ function cycleTheme(current: ThemeMode) {
 }
 
 .topbar-inner {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 10px max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px));
   display: flex;
@@ -199,6 +343,13 @@ function cycleTheme(current: ThemeMode) {
   gap: 10px;
   min-width: 0;
   flex-shrink: 1;
+}
+
+.brand-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -289,6 +440,7 @@ function cycleTheme(current: ThemeMode) {
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 550;
+  white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -309,30 +461,67 @@ function cycleTheme(current: ThemeMode) {
 .topbar-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
-.account-pill {
+.icon-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border-radius: 999px;
-  background: var(--success-soft);
-  color: var(--success);
-  font-size: 12px;
-  font-weight: 600;
-  max-width: 180px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.account-dot {
-  width: 6px;
-  height: 6px;
+.icon-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.account-menu {
+  position: relative;
+}
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 9px 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 190px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.account-trigger:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.account-avatar {
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: var(--success);
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
   flex-shrink: 0;
 }
 
@@ -342,17 +531,89 @@ function cycleTheme(current: ThemeMode) {
   white-space: nowrap;
 }
 
-a.btn {
-  text-decoration: none;
+.account-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.account-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.account-meta strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-meta span {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.menu-item:hover {
+  background: var(--bg-subtle);
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-item.danger:hover {
+  background: var(--danger-soft);
 }
 
 @media (max-width: 680px) {
   .topbar-inner {
-    padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+    padding: 9px max(14px, env(safe-area-inset-right, 0px)) 9px max(14px, env(safe-area-inset-left, 0px));
+    gap: 8px 10px;
+  }
+
+  .brand {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .nav-tabs {
     order: 3;
+    flex-basis: 100%;
     width: 100%;
     justify-content: stretch;
   }
@@ -361,6 +622,31 @@ a.btn {
     flex: 1;
     justify-content: center;
     height: 36px;
+    padding: 0 8px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 540px) {
+  .version-pill,
+  .status-pill {
+    display: none;
+  }
+
+  .account-name {
+    display: none;
+  }
+
+  .account-trigger {
+    padding: 0 5px 0 4px;
+    max-width: none;
+  }
+
+  .account-chevron {
+    display: none;
   }
 }
 

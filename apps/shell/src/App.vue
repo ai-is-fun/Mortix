@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord, MortixAccount, MortixAppManifest, ThemeMode } from '@mortix/sdk'
 import {
   currentUser,
@@ -7,7 +7,7 @@ import {
   refreshAuth,
   refreshAuthConfig,
 } from './core/api.js'
-import { withBase } from './core/base-url.js'
+import { route, navigateTo } from './core/router.js'
 import {
   listInstalledApps,
   listRegistries,
@@ -30,12 +30,14 @@ import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
 import AuthModal from './components/AuthModal.vue'
 import InstallGuideModal from './components/InstallGuideModal.vue'
+import LandingPage from './components/LandingPage.vue'
 import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
 import StoreView from './components/StoreView.vue'
 import ToastStack from './components/ToastStack.vue'
 import TopBar, { type ShellTab } from './components/TopBar.vue'
 import UninstallModal from './components/UninstallModal.vue'
 import UpdateConfirmModal from './components/UpdateConfirmModal.vue'
+import AdminView from './admin/AdminView.vue'
 
 interface PendingAppUpdate {
   app: InstalledAppRecord
@@ -44,7 +46,7 @@ interface PendingAppUpdate {
   zipPackage?: PreparedZipPackage
 }
 
-const activeTab = ref<ShellTab>('launcher')
+const myTab = ref<'launcher' | 'store'>('launcher')
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
 const activeApp = ref<InstalledAppRecord | null>(null)
@@ -57,7 +59,17 @@ const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
-const adminEmbedUrl = withBase('admin/?embed=1')
+
+const topbarActiveTab = computed<ShellTab | null>(() => {
+  if (route.value === 'admin') return 'admin'
+  if (route.value === 'my') return myTab.value
+  return null
+})
+
+const mainClass = computed(() => ({
+  'shell-main-wide': route.value === 'admin',
+  'shell-main-landing': route.value === 'home',
+}))
 
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
@@ -113,7 +125,10 @@ function handleIframeReady(iframe: HTMLIFrameElement | null) {
 
 async function handleAppInstalled(record: InstalledAppRecord) {
   await reloadApps()
-  activeTab.value = 'launcher'
+  myTab.value = 'launcher'
+  if (route.value !== 'my') {
+    navigateTo('my/')
+  }
   void record
 }
 
@@ -210,27 +225,63 @@ async function handleAuthenticated(user: MortixAccount) {
 
 async function handleLogout() {
   await logoutAccount()
-  if (activeTab.value === 'admin') {
-    activeTab.value = 'launcher'
+  myTab.value = 'launcher'
+  if (route.value === 'admin') {
+    navigateTo('my/')
   }
   pushToast('已退出登录，本地离线使用不受影响', 'info')
 }
 
-function handleAdminMessage(event: MessageEvent) {
-  if (event.origin !== window.location.origin) return
-  const data = event.data as { type?: unknown } | null
-  if (data?.type !== 'mortix-admin:logout') return
-  void handleLogout()
+function syncMyTabQuery(tab: 'launcher' | 'store') {
+  if (typeof window === 'undefined' || route.value !== 'my') return
+  const url = new URL(window.location.href)
+  if (tab === 'store') {
+    url.searchParams.set('tab', 'store')
+  } else {
+    url.searchParams.delete('tab')
+  }
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
-watch(
-  () => currentUser.value?.role,
-  (role) => {
-    if (activeTab.value === 'admin' && role !== 'admin') {
-      activeTab.value = 'launcher'
+function handleTabChange(tab: ShellTab) {
+  if (tab === 'admin') {
+    navigateTo('admin/')
+    return
+  }
+  myTab.value = tab
+  if (route.value !== 'my') {
+    navigateTo(tab === 'store' ? 'my/?tab=store' : 'my/')
+  } else {
+    syncMyTabQuery(tab)
+  }
+}
+
+function handleHome() {
+  navigateTo('')
+}
+
+function updateDocumentTitle(current: typeof route.value) {
+  if (typeof document === 'undefined') return
+  if (current === 'admin') {
+    document.title = '管理中心 · Mortix'
+  } else if (current === 'my') {
+    document.title = '应用 · Mortix'
+  } else {
+    document.title = 'Mortix · 轻量离线应用容器'
+  }
+}
+
+watch(route, (current) => {
+  updateDocumentTitle(current)
+  if (current === 'my' && typeof window !== 'undefined') {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    if (tab === 'store' || tab === 'launcher') {
+      myTab.value = tab
+    } else {
+      myTab.value = 'launcher'
     }
-  },
-)
+  }
+})
 
 function handleResumeSync() {
   if (!currentUser.value || installedApps.value.length === 0) return
@@ -238,6 +289,7 @@ function handleResumeSync() {
 }
 
 onMounted(async () => {
+  updateDocumentTitle(route.value)
   await initTheme((theme) => hostBridge.notifyThemeChange(theme))
   await initPwa()
   try {
@@ -258,10 +310,16 @@ onMounted(async () => {
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleResumeSync)
     window.addEventListener('focus', handleResumeSync)
-    window.addEventListener('message', handleAdminMessage)
   }
 
-  const requestedAppId = new URLSearchParams(window.location.search).get('app')
+  if (route.value === 'my') {
+    const initialTab = new URLSearchParams(window.location.search).get('tab')
+    if (initialTab === 'store') {
+      myTab.value = 'store'
+    }
+  }
+  const requestedAppId =
+    route.value === 'my' ? new URLSearchParams(window.location.search).get('app') : null
   if (requestedAppId) {
     const found = installedApps.value.find((a) => a.id === requestedAppId)
     if (found) {
@@ -277,7 +335,6 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)
     window.removeEventListener('focus', handleResumeSync)
-    window.removeEventListener('message', handleAdminMessage)
   }
 })
 </script>
@@ -296,16 +353,18 @@ onBeforeUnmount(() => {
 
   <div v-else class="shell-layout">
     <TopBar
-      v-model:active-tab="activeTab"
+      :active-tab="topbarActiveTab"
       :installed-count="installedApps.length"
       :theme-mode="themeMode"
       :user="currentUser"
+      @home="handleHome"
+      @update:active-tab="handleTabChange"
       @change-theme="handleChangeTheme"
       @login="showAuthModal = true"
       @logout="handleLogout"
     />
 
-    <main class="shell-main" :class="{ 'shell-main-admin': activeTab === 'admin' }">
+    <main class="shell-main" :class="mainClass">
       <div
         v-if="!runtimeCapabilities.ok"
         id="runtime-warning-banner"
@@ -326,33 +385,34 @@ onBeforeUnmount(() => {
         </a>
       </div>
 
-      <div v-if="activeTab === 'admin' && currentUser?.role === 'admin'" class="admin-embed">
-        <iframe
-          id="admin-center-frame"
-          class="admin-frame"
-          :src="adminEmbedUrl"
-          title="Mortix 管理中心"
+      <LandingPage v-if="route === 'home'" />
+
+      <template v-else-if="route === 'my'">
+        <AppLauncher
+          v-if="myTab === 'launcher'"
+          :apps="installedApps"
+          :checking-app-id="checkingAppId"
+          @open="openApp"
+          @install-desktop="installGuideApp = $event"
+          @check-update="handleCheckUpdate"
+          @uninstall="uninstallTarget = $event"
+          @go-store="handleTabChange('store')"
         />
-      </div>
 
-      <AppLauncher
-        v-else-if="activeTab === 'launcher' || activeTab === 'admin'"
-        :apps="installedApps"
-        :checking-app-id="checkingAppId"
-        @open="openApp"
-        @install-desktop="installGuideApp = $event"
-        @check-update="handleCheckUpdate"
-        @uninstall="uninstallTarget = $event"
-        @go-store="activeTab = 'store'"
-      />
+        <StoreView
+          v-else
+          :installed-apps="installedApps"
+          :registries="registries"
+          @installed="handleAppInstalled"
+          @open="openApp"
+          @registries-changed="reloadRegistries"
+        />
+      </template>
 
-      <StoreView
+      <AdminView
         v-else
-        :installed-apps="installedApps"
-        :registries="registries"
-        @installed="handleAppInstalled"
-        @open="openApp"
-        @registries-changed="reloadRegistries"
+        @require-login="showAuthModal = true"
+        @logout="handleLogout"
       />
     </main>
   </div>
@@ -394,23 +454,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.shell-main-admin {
-  max-width: 1240px;
-  padding-top: 16px;
+.shell-main-wide {
+  max-width: 1200px;
 }
 
-.admin-embed {
-  width: 100%;
-}
-
-.admin-frame {
-  display: block;
-  width: 100%;
-  height: calc(100dvh - 128px);
-  min-height: 680px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-canvas);
+.shell-main-landing {
+  max-width: 1120px;
+  padding-top: 20px;
 }
 
 .runtime-banner {

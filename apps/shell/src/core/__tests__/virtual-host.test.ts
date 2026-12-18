@@ -42,9 +42,17 @@ describe('SW virtual-host helpers', () => {
     expect(getMortixBasePath('/shell')).toBe('/')
     expect(getMortixBasePath('/shell/')).toBe('/')
     expect(getMortixBasePath('/shell/index.html')).toBe('/')
+    expect(getMortixBasePath('/my')).toBe('/')
+    expect(getMortixBasePath('/my/')).toBe('/')
+    expect(getMortixBasePath('/my/index.html')).toBe('/')
+    expect(getMortixBasePath('/admin')).toBe('/')
+    expect(getMortixBasePath('/admin/')).toBe('/')
+    expect(getMortixBasePath('/admin/index.html')).toBe('/')
     expect(getMortixBasePath('/proxy/4173/')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/shell/')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/shell/index.html')).toBe('/proxy/4173/')
+    expect(getMortixBasePath('/proxy/4173/my/')).toBe('/proxy/4173/')
+    expect(getMortixBasePath('/proxy/4173/admin/')).toBe('/proxy/4173/')
   })
 
   it('parses /p/<appId> routes under root and subpath base paths', () => {
@@ -122,7 +130,7 @@ describe('SW virtual-host helpers', () => {
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     expect(html).toContain('href="/proxy/4173/favicon.svg"')
-    expect(html).toContain('href="/proxy/4173/shell/"')
+    expect(html).toContain('href="/proxy/4173/my/"')
     expect(html).toContain('viewport-fit=cover')
   })
 
@@ -162,7 +170,7 @@ describe('SW virtual-host helpers', () => {
     expect(html).not.toContain('<script>alert(1)</script>')
     expect(html).toContain('Test&lt;script&gt;alert(1)&lt;/script&gt;')
     expect(html).toContain('v0.1.0&lt;img src=x&gt;')
-    expect(html).toContain('href="/proxy/4173/shell/"')
+    expect(html).toContain('href="/proxy/4173/my/"')
   })
 
   it('builds a valid minimal fallback record for legacy cached apps', () => {

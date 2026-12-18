@@ -8,14 +8,13 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "pnpm build:store && pnpm build:shell && pnpm build:admin",
+    "build": "pnpm build:store && pnpm build:shell",
     "build:store": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/example-notes --filter @mortix/example-pomodoro build && node examples/registry/scripts/build-demo-store.mjs",
     "build:shell": "pnpm --filter @mortix/sdk build && pnpm --filter @mortix/shell build",
-    "build:admin": "pnpm --filter @mortix/admin build",
     "dev": "node scripts/run-dev.mjs",
     "dev:worker": "wrangler dev",
     "preview:all": "node scripts/run-preview.mjs",
-    "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell --filter @mortix/admin --filter @mortix/worker typecheck",
+    "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell --filter @mortix/worker typecheck",
     "test": "pnpm --filter @mortix/sdk --filter @mortix/shell --filter @mortix/worker test",
     "pack:skill": "node scripts/pack-skill.mjs",
     "db:migrate:local": "wrangler d1 migrations apply mortix-db --local",

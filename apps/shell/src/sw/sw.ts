@@ -51,10 +51,10 @@ async function precacheShellAssets(cache: Cache): Promise<void> {
           cache.put(targetUrl, clean.clone()),
           cache.put(scopeResolve('index.html'), clean),
         ])
-      } else if (rel === 'shell/') {
+      } else if (rel.endsWith('/')) {
         await Promise.all([
           cache.put(targetUrl, clean.clone()),
-          cache.put(scopeResolve('shell/index.html'), clean),
+          cache.put(scopeResolve(`${rel}index.html`), clean),
         ])
       } else {
         await cache.put(targetUrl, clean)
@@ -207,9 +207,42 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
   }
 }
 
+function fallbackShellEntry(relPath: string): string {
+  if (relPath === 'admin' || relPath.startsWith('admin/')) return 'admin/'
+  if (relPath === 'my' || relPath.startsWith('my/')) return 'my/'
+  return ''
+}
+
+async function cacheShellPage(cache: Cache, relPath: string, response: Response): Promise<void> {
+  const clean = await toCleanResponse(response)
+  if (relPath === '' || relPath === 'index.html') {
+    await Promise.all([
+      cache.put(scopeResolve(''), clean.clone()),
+      cache.put(scopeResolve('index.html'), clean),
+    ])
+    return
+  }
+  if (relPath.endsWith('/')) {
+    await Promise.all([
+      cache.put(scopeResolve(relPath), clean.clone()),
+      cache.put(scopeResolve(`${relPath}index.html`), clean),
+    ])
+    return
+  }
+  if (relPath === 'my/index.html' || relPath === 'admin/index.html') {
+    const dir = relPath.slice(0, -'index.html'.length)
+    await Promise.all([
+      cache.put(scopeResolve(dir), clean.clone()),
+      cache.put(scopeResolve(relPath), clean),
+    ])
+    return
+  }
+  await cache.put(scopeResolve(relPath), clean)
+}
+
 async function handleShellRequest(request: Request, url: URL, relPath: string): Promise<Response> {
-  if (relPath === 'shell') {
-    return Response.redirect(new URL(`${SCOPE_PATH}shell/${url.search}`, url.origin).toString(), 302)
+  if (relPath === 'shell' || relPath === 'shell/') {
+    return Response.redirect(new URL(`${SCOPE_PATH}my/${url.search}`, url.origin).toString(), 302)
   }
 
   // Dev mode: network-first with fallback
@@ -243,33 +276,38 @@ async function handleShellRequest(request: Request, url: URL, relPath: string): 
     return networkRes
   }
 
-  // Shell pages / navigation: serve directly at both / and /shell/ with instant offline precache fallback
+  // SPA routes (/、/my/、/admin/): network-first with per-route offline precache fallback
   try {
     const networkRes = await fetch(request)
     if (networkRes.ok) {
-      if (relPath === '' || relPath === 'index.html') {
-        const clean = await toCleanResponse(networkRes.clone())
-        await Promise.all([
-          cache.put(scopeResolve(''), clean.clone()),
-          cache.put(scopeResolve('index.html'), clean),
-        ])
-      } else if (relPath === 'shell/' || relPath === 'shell/index.html') {
-        const clean = await toCleanResponse(networkRes.clone())
-        await Promise.all([
-          cache.put(scopeResolve('shell/'), clean.clone()),
-          cache.put(scopeResolve('shell/index.html'), clean),
-        ])
+      if (
+        relPath === '' ||
+        relPath === 'index.html' ||
+        relPath === 'my' ||
+        relPath === 'my/' ||
+        relPath === 'my/index.html' ||
+        relPath === 'admin' ||
+        relPath === 'admin/' ||
+        relPath === 'admin/index.html'
+      ) {
+        await cacheShellPage(cache, relPath === 'my' ? 'my/' : relPath === 'admin' ? 'admin/' : relPath, networkRes.clone())
       }
     }
     return networkRes
   } catch {
     const directMatch = await cache.match(scopeResolve(relPath))
     if (directMatch) return toCleanResponse(directMatch)
-    if (request.mode === 'navigate' || relPath === '' || relPath.startsWith('shell/')) {
-      const fallbackRel = relPath.startsWith('shell/') ? 'shell/' : ''
+    if (
+      request.mode === 'navigate' ||
+      relPath === '' ||
+      relPath === 'my/' ||
+      relPath === 'admin/'
+    ) {
+      const fallbackRel = fallbackShellEntry(relPath)
       const fallback =
         (await cache.match(scopeResolve(fallbackRel))) ||
-        (await cache.match(scopeResolve(relPath.startsWith('shell/') ? 'shell/index.html' : 'index.html')))
+        (await cache.match(scopeResolve(`${fallbackRel}index.html`))) ||
+        (await cache.match(scopeResolve('index.html')))
       if (fallback) return toCleanResponse(fallback)
     }
     return new Response('Mortix offline resource unavailable', {
@@ -289,16 +327,12 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
 
   const relPath = url.pathname.slice(SCOPE_PATH.length)
 
-  if (
-    relPath === 'sw.js' ||
-    relPath.startsWith('api/') ||
-    relPath.startsWith('admin/')
-  ) {
+  if (relPath === 'sw.js' || relPath.startsWith('api/')) {
     return
   }
 
   if (relPath === 'p' || relPath === 'p/') {
-    event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}shell/`, url.origin).toString(), 302))
+    event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}my/`, url.origin).toString(), 302))
     return
   }
 

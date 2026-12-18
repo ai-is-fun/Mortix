@@ -4,10 +4,10 @@
 /index.html
   Cache-Control: no-cache
 
-/shell/
+/my/
   Cache-Control: no-cache
 
-/shell/index.html
+/my/index.html
   Cache-Control: no-cache
 
 /admin

@@ -151,7 +151,7 @@
       </p>
       <div id="mortix-note" class="error-note" hidden></div>
       <div id="mortix-actions" class="actions">
-        <a id="mortix-shell-link" class="btn" href="/shell/">前往 Mortix 应用中心</a>
+        <a id="mortix-shell-link" class="btn" href="/my/">前往 Mortix 应用中心</a>
       </div>
     </main>
 
@@ -554,19 +554,19 @@
         }
 
         function renderNotFound(basePath) {
-          var shellHref = (basePath || '/') + 'shell/';
+          var shellHref = (basePath || '/') + 'my/';
           setStatus(
             'Mortix',
             '页面未找到',
             '页面未找到 - Mortix',
-            ['当前访问的路径不存在，或尚未被 Mortix 应用中心托管。你可以返回 Mortix 应用中心继续使用。'],
+            ['当前访问的路径不存在，或尚未被 Mortix 应用中心托管。你可以返回 Mortix 继续使用。'],
             ''
           );
           setActions([makeLink(shellHref, '返回 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
         }
 
         function renderUninstalled(appId, basePath) {
-          var shellHref = basePath + 'shell/';
+          var shellHref = basePath + 'my/';
           setStatus(
             'Mortix 离线容器',
             '应用尚未安装或已卸载',
@@ -582,7 +582,7 @@
         }
 
         function renderRuntimeUnsupported(appId, basePath) {
-          var shellHref = basePath + 'shell/';
+          var shellHref = basePath + 'my/';
           setStatus(
             'Mortix 离线容器',
             '当前环境无法启动离线运行时',
@@ -598,7 +598,7 @@
         }
 
         function renderRecoveryUi(appId, basePath, canonicalUrl, installedRecord, recoverKey, errorDetail) {
-          var shellAppHref = basePath + 'shell/?app=' + encodeURIComponent(appId);
+          var shellAppHref = basePath + 'my/?app=' + encodeURIComponent(appId);
           var parts;
           if (installedRecord && installedRecord.manifest && installedRecord.manifest.name) {
             var name = String(installedRecord.manifest.name);
@@ -667,7 +667,7 @@
           var pRootMatch = pathname.match(/^(.*\/)p\/?$/);
           if (pRootMatch) {
             var rootBase = pRootMatch[1] || '/';
-            window.location.replace(rootBase + 'shell/' + (window.location.search || '') + (window.location.hash || ''));
+            window.location.replace(rootBase + 'my/' + (window.location.search || '') + (window.location.hash || ''));
             return;
           }
 

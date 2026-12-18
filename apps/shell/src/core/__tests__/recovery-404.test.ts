@@ -142,7 +142,7 @@ function run404Script(opts: HarnessOptions) {
   actions.id = 'mortix-actions'
   const shellLink = new MockNode('a', '前往 Mortix 应用中心')
   shellLink.id = 'mortix-shell-link'
-  shellLink.setAttribute('href', '/shell/')
+  shellLink.setAttribute('href', '/my/')
   actions.appendChild(shellLink)
   card.appendChild(badge)
   card.appendChild(title)
@@ -389,7 +389,7 @@ describe('404.html self-healing offline bootstrapper', () => {
     expect(h.desc.textContent).not.toContain('应用尚未安装')
 
     const openInShell = h.doc.getElementById('btn-open-in-shell')
-    expect(openInShell?.getAttribute('href')).toBe('/shell/?app=quick-notes')
+    expect(openInShell?.getAttribute('href')).toBe('/my/?app=quick-notes')
 
     const retryBtn = h.doc.getElementById('btn-retry-launch')
     expect(retryBtn).not.toBeNull()

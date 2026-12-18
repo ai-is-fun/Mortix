@@ -8,7 +8,6 @@ import {
   registerAccount,
   registrationEnabled,
 } from '../core/api.js'
-import { withBase } from '../core/base-url.js'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -21,7 +20,6 @@ const password = ref('')
 const displayName = ref('')
 const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
-const adminUrl = withBase('admin/')
 
 const canRegister = computed(() => authConfigLoaded.value && registrationEnabled.value)
 
@@ -160,9 +158,7 @@ async function handleSubmit() {
       </form>
 
       <p class="footnote">
-        已有管理员账号也可直接前往
-        <a :href="adminUrl" target="_blank" rel="noopener">管理中心</a>
-        管理用户与应用。
+        管理员使用同一入口登录，登录后顶部会出现「管理中心」入口。
       </p>
     </div>
   </div>

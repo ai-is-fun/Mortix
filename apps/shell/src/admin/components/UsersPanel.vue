@@ -319,7 +319,7 @@ onMounted(() => {
           <div class="modal-head">
             <div>
               <h2 class="modal-title">新建用户</h2>
-              <p class="modal-sub">创建后用户可直接在 Mortix 壳中登录并开启数据同步。</p>
+              <p class="modal-sub">创建后用户可直接在 Mortix 中登录并开启数据同步。</p>
             </div>
             <button class="btn btn-sm btn-ghost" type="button" @click="showCreate = false">✕</button>
           </div>

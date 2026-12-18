@@ -186,15 +186,31 @@ async function handleStatic(request: Request, env: Env, url: URL): Promise<Respo
   if (!env.ASSETS) {
     return new Response('Mortix Worker: 未绑定静态资源 ASSETS', { status: 404 })
   }
-  if (url.pathname === '/admin') {
-    return Response.redirect(new URL(`/admin/${url.search}`, url.origin).toString(), 302)
+  if (url.pathname === '/shell' || url.pathname.startsWith('/shell/')) {
+    const target = new URL('/my/', url.origin)
+    target.search = url.search
+    return Response.redirect(target.toString(), 302)
   }
-  if (url.pathname.startsWith('/admin/')) {
+  if (url.pathname === '/p' || url.pathname === '/p/') {
+    const target = new URL('/my/', url.origin)
+    target.search = url.search
+    return Response.redirect(target.toString(), 302)
+  }
+  if (url.pathname === '/my' || url.pathname === '/admin') {
+    const target = new URL(`${url.pathname}/${url.search}`, url.origin)
+    return Response.redirect(target.toString(), 302)
+  }
+  const routePrefix = url.pathname.startsWith('/admin/')
+    ? '/admin'
+    : url.pathname.startsWith('/my/')
+      ? '/my'
+      : null
+  if (routePrefix) {
     const assetResponse = await env.ASSETS.fetch(request)
     if (assetResponse.status !== 404) return assetResponse
     const lastSegment = url.pathname.slice(url.pathname.lastIndexOf('/') + 1)
     if (url.pathname.endsWith('/') || !lastSegment.includes('.')) {
-      const indexRequest = new Request(new URL('/admin/index.html', url.origin).toString(), {
+      const indexRequest = new Request(new URL(`${routePrefix}/index.html`, url.origin).toString(), {
         method: 'GET',
         headers: request.headers,
       })
