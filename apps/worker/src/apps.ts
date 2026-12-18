@@ -112,7 +112,11 @@ function findManifestEntry(files: Map<string, Uint8Array>): { manifestPath: stri
   return { manifestPath, basePrefix }
 }
 
-function computeAccess(app: { id: string; visibility: AppVisibility }, user: AuthUser | null, grantedAppIds: Set<string>): AccessInfo {
+export function computeAccess(
+  app: { id: string; visibility: AppVisibility },
+  user: AuthUser | null,
+  grantedAppIds: Set<string>,
+): AccessInfo {
   if (user?.role === 'admin') {
     return { canSee: true, canInstall: true, granted: true, grantRequired: false }
   }
@@ -122,7 +126,13 @@ function computeAccess(app: { id: string; visibility: AppVisibility }, user: Aut
   }
   if (app.visibility === 'protected') {
     if (!user) {
-      return { canSee: false, canInstall: false, granted: false, grantRequired: true, reason: '登录后可查看需要授权的应用' }
+      return {
+        canSee: true,
+        canInstall: false,
+        granted: false,
+        grantRequired: true,
+        reason: '登录并获得管理员授权后才能安装该应用',
+      }
     }
     return {
       canSee: true,

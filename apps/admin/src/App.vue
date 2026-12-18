@@ -269,7 +269,7 @@ onMounted(() => {
             <h2>应用可见性规则</h2>
             <ul>
               <li><span class="badge badge-public">public</span> 所有用户可直接看到并安装</li>
-              <li><span class="badge badge-protected">protected</span> 登录用户可见，管理员授权后才可安装</li>
+              <li><span class="badge badge-protected">protected</span> 所有人可见，登录并获管理员授权后才可安装</li>
               <li><span class="badge badge-private">private</span> 仅被授权用户可见并可安装</li>
             </ul>
             <p class="muted">

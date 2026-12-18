@@ -39,7 +39,7 @@ const grantsError = ref<string | null>(null)
 
 const visibilityOptions: { value: AppVisibility; label: string; hint: string }[] = [
   { value: 'public', label: 'public · 公开', hint: '所有用户可见并可直接安装' },
-  { value: 'protected', label: 'protected · 授权可装', hint: '登录用户可见，授权后允许安装' },
+  { value: 'protected', label: 'protected · 授权可装', hint: '所有人可见，登录并授权后允许安装' },
   { value: 'private', label: 'private · 私有', hint: '仅授权用户可见并可安装' },
 ]
 
