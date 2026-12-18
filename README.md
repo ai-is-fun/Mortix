@@ -165,14 +165,16 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 
 ```bash
 pnpm install
-pnpm build                   # 依次构建 SDK、示例应用、Shell 与 Admin（输出到 apps/shell/dist）
-pnpm db:migrate:local        # 初始化本地 D1 表结构（wrangler --local）
-pnpm dev:worker              # 启动 Worker（默认 http://127.0.0.1:8787）
+pnpm build
+echo 'ADMIN_PASSWORD=mortix-admin' > .dev.vars   # 可选：本地管理员密码（已加入 .gitignore）
+pnpm dev:worker                                  # 启动 Worker（默认 http://127.0.0.1:8787）
 ```
 
 - Mortix Shell：`http://127.0.0.1:8787/shell/`
 - 管理中心：`http://127.0.0.1:8787/admin/`
-- 默认管理员（仅用于本地/演示，生产务必覆盖）：`admin` / `mortix-admin`（见 [wrangler.jsonc](file:///workspace/wrangler.jsonc) 的 `vars`）
+- 本地首次访问 `/api/*` 时，Worker 会自动在本地 D1 中建表（无需手动执行 `db:migrate:local`）
+- 配置 `.dev.vars` 后管理员为 `admin` / `mortix-admin`；不配置时首个注册账号会自动成为管理员
+- 本地开发也可用 `pnpm db:migrate:local` 手动执行迁移文件，效果等价
 - 应用上传包结构：`mortix-manifest.json` 位于 `.zip` 根目录或单层子目录，与 Mortix 安装包规范一致。
 
 ---
@@ -234,31 +236,18 @@ pnpm test
 
 ## 部署到 Cloudflare Workers（单项目静态资源部署）
 
-仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell、官方示例商店与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。需要在 Cloudflare 账号中准备：
+仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell、官方示例商店与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。
 
-- 一个 **D1** 数据库：`mortix-db`（绑定为 `DB`）
-- 一个 **R2** 存储桶：`mortix-app-packages`（绑定为 `APP_BUCKET`）
+**D1 与 R2 已按 cika 的方式配置为首次部署自动创建，无需手动创建或填写 ID：**
 
-### 初始化资源与本地部署
+- D1 绑定省略了 `database_id`，Wrangler 在首次 `wrangler deploy` 时自动创建并绑定名为 `mortix-db` 的数据库
+- R2 绑定保留 `bucket_name: mortix-app-packages`，桶不存在时 Wrangler 部署时自动创建并绑定
+- Worker 首次处理 `/api/*` 请求时通过 [db.ts](file:///workspace/apps/worker/src/db.ts) 自动执行版本化建表迁移，因此无需手动运行 `wrangler d1 migrations apply --remote`
+- `keep_vars = true` 会保留你在 Cloudflare Dashboard 配置的变量与 Secret，Git 自动部署不会清除它们
 
-```bash
-pnpm install
-npx wrangler d1 create mortix-db
-# 将上一步输出的 database_id 填入 wrangler.jsonc 的 d1_databases[0].database_id
-npx wrangler r2 bucket create mortix-app-packages
-npx wrangler d1 migrations apply mortix-db --remote
-npx wrangler secret put ADMIN_PASSWORD
-# 可选：ALLOW_REGISTRATION=false 关闭自助注册；SESSION_TTL_DAYS 调整会话时长
-pnpm build
-npx wrangler deploy
-```
+> 前提：Cloudflare 账号需先开通 R2（免费额度内不收费）。若账号无自动创建权限导致首次部署失败，可手动执行 `npx wrangler d1 create mortix-db` 与 `npx wrangler r2 bucket create mortix-app-packages` 后重新部署，无需修改 `wrangler.jsonc`。后续新增数据库表结构时，请同步维护 `apps/worker/migrations/` 与 `apps/worker/src/db.ts` 两处迁移定义。
 
-首次部署后访问：
-
-- `https://<你的 worker 域名>/shell/`：Mortix Shell
-- `https://<你的 worker 域名>/admin/`：管理中心（使用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登录；首个管理员会在首次认证请求时自动写入 D1）
-
-### 方式一：Git 自动部署（Cloudflare Workers Builds）
+### 方式一：Git 自动部署（Cloudflare Workers Builds，零手动资源创建）
 
 在 Cloudflare Dashboard → **Workers & Pages → Create → Import a repository** 中连接本仓库，使用以下构建配置：
 
@@ -267,7 +256,28 @@ npx wrangler deploy
 - **Deploy command**：`npx wrangler deploy`
 - **Node version**（可选环境变量）：`NODE_VERSION=22`（`package.json` 已固定 `packageManager: "pnpm@12.21.0"`）
 
-> 自动部署前仍需手动完成一次 D1/R2 创建、`database_id` 替换与远端迁移（见上方初始化命令）。`ADMIN_PASSWORD` 建议使用 `wrangler secret put` 配置，不要提交到仓库；仓库内 `wrangler.jsonc` 的 `admin / mortix-admin` 仅用于本地演示。
+首次部署会自动创建并绑定 D1 `mortix-db` 与 R2 `mortix-app-packages`，随后在 Worker → **Settings → Variables and Secrets** 添加 Secret：
+
+- `ADMIN_PASSWORD`：管理中心管理员登录密码（必需，避免使用弱密码）
+- 可选普通变量：`ADMIN_USERNAME`（默认 `admin`）、`ALLOW_REGISTRATION`（设 `false` 关闭自助注册）、`SESSION_TTL_DAYS`（默认 `30`）
+
+首次访问 `/api/*`（打开 Shell 或 `/admin/` 即可）会自动建表并写入管理员账号。若未配置 `ADMIN_PASSWORD`，首个注册账号会自动成为管理员。
+
+### 方式二：本地 CLI 部署
+
+```bash
+pnpm install
+pnpm build
+npx wrangler deploy                 # 自动创建并绑定 D1 + R2，首次访问时自动建表
+npx wrangler secret put ADMIN_PASSWORD
+```
+
+首次部署后访问：
+
+- `https://<你的 worker 域名>/shell/`：Mortix Shell
+- `https://<你的 worker 域名>/admin/`：管理中心
+
+> `wrangler.jsonc` 已移除明文 `ADMIN_PASSWORD`，请通过 Secret 配置；本地开发使用 `.dev.vars`（已忽略提交）。
 >
 > **重要（HTTPS 要求）**：由于浏览器安全规范将 Cache Storage（`caches`）与 Service Worker 限制在 **安全上下文（Secure Context）** 中（即 `https://` 或本机 `http://localhost`），**线上部署版本必须通过 `https://` 访问**，否则应用安装与离线托管将无法使用。绑定自定义域名时，请在 Cloudflare 开启 **Always Use HTTPS**；若自建服务器托管，请通过 Nginx / Caddy 等反向代理配置有效 TLS 证书并跳转 HTTPS。
 

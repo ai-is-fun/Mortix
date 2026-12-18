@@ -30,6 +30,7 @@ import {
   handlePublicListApps,
 } from './apps.js'
 import { handleSyncPull, handleSyncPush } from './sync.js'
+import { ensureSchema } from './db.js'
 
 function decodeParam(value: string): string {
   try {
@@ -204,6 +205,7 @@ export default {
             },
           })
         }
+        await ensureSchema(env)
         return await handleApi(request, env, url)
       }
       return await handleStatic(request, env, url)
