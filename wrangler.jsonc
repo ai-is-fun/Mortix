@@ -1,9 +1,37 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mortix",
+  "main": "apps/worker/src/index.ts",
   "compatibility_date": "2026-12-16",
   "assets": {
     "directory": "./apps/shell/dist",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mortix-db",
+      // 生产部署前请执行 `npx wrangler d1 create mortix-db` 并替换为真实 database_id
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "apps/worker/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "APP_BUCKET",
+      "bucket_name": "mortix-app-packages"
+    }
+  ],
+  "vars": {
+    "ADMIN_USERNAME": "admin",
+    "ADMIN_PASSWORD": "mortix-admin",
+    "ALLOW_REGISTRATION": "true",
+    "SESSION_TTL_DAYS": "30"
+  },
+  "observability": {
+    "enabled": true
   }
 }

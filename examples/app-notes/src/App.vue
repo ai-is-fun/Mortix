@@ -23,6 +23,7 @@ const loaded = ref(false)
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let unsubscribeTheme: (() => void) | null = null
+const dirtyNoteIds = new Set<string>()
 
 const sortedNotes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -55,10 +56,26 @@ async function persistNotes() {
   saveStatus.value = 'saving'
   await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
   saveStatus.value = 'saved'
+
+  if (dirtyNoteIds.size > 0) {
+    const ids = Array.from(dirtyNoteIds)
+    dirtyNoteIds.clear()
+    for (const id of ids) {
+      const note = notes.value.find((item) => item.id === id)
+      if (!note) continue
+      try {
+        await mortix.sync.upsert('notes', note.id, { ...note })
+      } catch {
+        // 同步队列失败不影响本地笔记保存
+      }
+    }
+    void mortix.sync.flush().catch(() => undefined)
+  }
 }
 
-function scheduleSave() {
+function scheduleSave(noteId?: string) {
   if (!loaded.value) return
+  if (noteId) dirtyNoteIds.add(noteId)
   saveStatus.value = 'saving'
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
@@ -82,6 +99,7 @@ function createNote() {
   notes.value.unshift(newNote)
   activeId.value = newNote.id
   mobileView.value = 'editor'
+  dirtyNoteIds.add(newNote.id)
   void persistNotes()
 }
 
@@ -89,19 +107,20 @@ function updateActiveTitle(val: string) {
   if (!activeNote.value) return
   activeNote.value.title = val
   activeNote.value.updatedAt = Date.now()
-  scheduleSave()
+  scheduleSave(activeNote.value.id)
 }
 
 function updateActiveContent(val: string) {
   if (!activeNote.value) return
   activeNote.value.content = val
   activeNote.value.updatedAt = Date.now()
-  scheduleSave()
+  scheduleSave(activeNote.value.id)
 }
 
 function togglePin(note: NoteItem) {
   note.pinned = !note.pinned
   note.updatedAt = Date.now()
+  dirtyNoteIds.add(note.id)
   void persistNotes()
   void mortix.notify(note.pinned ? '已置顶笔记' : '已取消置顶', 'info')
 }
@@ -111,12 +130,51 @@ function deleteNote(noteId: string) {
   if (idx === -1) return
   const removed = notes.value[idx]
   notes.value.splice(idx, 1)
+  dirtyNoteIds.delete(noteId)
   if (activeId.value === noteId) {
     activeId.value = sortedNotes.value[0]?.id ?? null
   }
   mobileView.value = 'list'
+  void mortix.sync
+    .delete('notes', noteId)
+    .then(() => mortix.sync.flush())
+    .catch(() => undefined)
   void persistNotes()
   void mortix.notify(`已删除「${removed?.title || '笔记'}」`, 'info')
+}
+
+async function syncFromServer() {
+  try {
+    await mortix.sync.flush()
+    const result = await mortix.sync.pull()
+    if (!result.loggedIn || result.changes.length === 0) return
+    for (const change of result.changes) {
+      if (change.op === 'delete') {
+        notes.value = notes.value.filter((item) => item.id !== change.recordId)
+        continue
+      }
+      const payload = (change.payload ?? {}) as Partial<NoteItem>
+      const nextNote: NoteItem = {
+        id: change.recordId,
+        title: typeof payload.title === 'string' ? payload.title : '未命名笔记',
+        content: typeof payload.content === 'string' ? payload.content : '',
+        pinned: Boolean(payload.pinned),
+        updatedAt: typeof payload.updatedAt === 'number' ? payload.updatedAt : change.updatedAt,
+      }
+      const idx = notes.value.findIndex((item) => item.id === nextNote.id)
+      if (idx >= 0) {
+        notes.value[idx] = nextNote
+      } else {
+        notes.value.push(nextNote)
+      }
+    }
+    await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
+    if (!activeNote.value) {
+      activeId.value = sortedNotes.value[0]?.id ?? null
+    }
+  } catch {
+    // 未登录或离线时忽略同步错误，本地使用不受影响
+  }
 }
 
 function exportMarkdown() {
@@ -168,6 +226,7 @@ onMounted(async () => {
   loaded.value = true
   saveStatus.value = 'saved'
   activeId.value = sortedNotes.value[0]?.id ?? null
+  void syncFromServer()
 })
 
 watch(

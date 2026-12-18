@@ -5,10 +5,18 @@ import {
   MORTIX_THEME_STORAGE_KEY,
 } from './protocol.js'
 import { idbClearApp, idbGet, idbKeys, idbRemove, idbSet } from './storage.js'
+import { createMortixSyncEngine } from './sync.js'
 import type {
   InstalledAppRecord,
   MortixAppClient,
   MortixAppInfo,
+  MortixSyncConflictRecord,
+  MortixSyncFlushResult,
+  MortixSyncPullOptions,
+  MortixSyncPullResult,
+  MortixSyncStatus,
+  MortixSyncWriteOptions,
+  MortixSyncWriteResult,
   ResolvedTheme,
   RpcEvent,
   RpcMethod,
@@ -231,11 +239,12 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
 
     const callHost = <T>(method: RpcMethod, params?: unknown): Promise<T> => {
       const requestId = `req_${++reqSeq}_${Date.now()}`
+      const timeoutMs = method.startsWith('sync.') ? 20000 : RPC_TIMEOUT_MS
       return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(requestId)
-          reject(new Error(`Host RPC "${method}" 超时 (${RPC_TIMEOUT_MS}ms)`))
-        }, RPC_TIMEOUT_MS)
+          reject(new Error(`Host RPC "${method}" 超时 (${timeoutMs}ms)`))
+        }, timeoutMs)
 
         pending.set(requestId, {
           resolve: resolve as (val: unknown) => void,
@@ -264,6 +273,37 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
         keys: () => callHost<string[]>('storage.keys'),
         clear: () => callHost<void>('storage.clear'),
       },
+      sync: {
+        status: () => callHost<MortixSyncStatus>('sync.status'),
+        upsert: (
+          collection: string,
+          recordId: string,
+          payload: unknown,
+          writeOptions?: MortixSyncWriteOptions,
+        ) =>
+          callHost<MortixSyncWriteResult>('sync.upsert', {
+            collection,
+            recordId,
+            payload,
+            options: writeOptions,
+          }),
+        delete: (collection: string, recordId: string, writeOptions?: MortixSyncWriteOptions) =>
+          callHost<MortixSyncWriteResult>('sync.delete', {
+            collection,
+            recordId,
+            options: writeOptions,
+          }),
+        flush: () => callHost<MortixSyncFlushResult>('sync.flush'),
+        pull: (pullOptions?: MortixSyncPullOptions) =>
+          callHost<MortixSyncPullResult>('sync.pull', { options: pullOptions }),
+        getCursor: () => callHost<number>('sync.getCursor'),
+        setCursor: (seq: number) => callHost<void>('sync.setCursor', { seq }),
+        getPendingCount: () => callHost<number>('sync.getPendingCount'),
+        getConflicts: () => callHost<MortixSyncConflictRecord[]>('sync.getConflicts'),
+        resolveConflict: (id: string, resolution: 'keep-local' | 'keep-server') =>
+          callHost<void>('sync.resolveConflict', { id, resolution }),
+        clear: () => callHost<void>('sync.clear'),
+      },
       notify: (message: string, variant: ToastVariant = 'info') =>
         callHost<void>('notify', { message, variant }),
       getInfo: () => callHost<MortixAppInfo>('app.getInfo'),
@@ -282,6 +322,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
   // Standalone mode (direct /p/<appId>/ window, installed desktop/mobile PWA, or local vite dev)
   const standaloneListeners = new Set<(theme: ResolvedTheme) => void>()
   let mediaAttached = false
+  const syncEngine = createMortixSyncEngine({ appId })
 
   const emitStandaloneTheme = async () => {
     const resolved = await resolveStandaloneTheme()
@@ -304,6 +345,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
       keys: () => idbKeys(appId),
       clear: () => idbClearApp(appId),
     },
+    sync: syncEngine,
     notify: async (message: string, variant: ToastVariant = 'info') => {
       showStandaloneToast(message, variant)
     },

@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord, MortixRegistryIndex, RegistryAppEntry } from '@mortix/sdk'
+import {
+  authServiceAvailable,
+  currentUser,
+  fetchCloudApps,
+  type CloudApp,
+  type CloudAppVisibility,
+} from '../core/api.js'
 import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
@@ -37,6 +44,52 @@ const dragOverZip = ref(false)
 
 const installingKey = ref<string | null>(null)
 const progress = ref<InstallProgress | null>(null)
+
+// Cloud management-center app catalog state
+const cloudApps = ref<CloudApp[]>([])
+const cloudLoading = ref(false)
+const cloudError = ref<string | null>(null)
+const cloudLoaded = ref(false)
+
+async function reloadCloudApps() {
+  if (cloudLoading.value) return
+  cloudLoading.value = true
+  cloudError.value = null
+  try {
+    cloudApps.value = await fetchCloudApps()
+    cloudLoaded.value = true
+  } catch (err) {
+    cloudError.value = err instanceof Error ? err.message : '加载应用中心失败'
+  } finally {
+    cloudLoading.value = false
+  }
+}
+
+function getCloudAppState(app: CloudApp): 'install' | 'update' | 'installed' {
+  const existing = installedMap.value.get(app.id)
+  if (!existing) return 'install'
+  if (existing.manifest.version !== app.version) return 'update'
+  return 'installed'
+}
+
+function visibilityLabel(visibility: CloudAppVisibility): string {
+  if (visibility === 'public') return '公开'
+  if (visibility === 'protected') return '授权可装'
+  return '私有授权'
+}
+
+function handleCloudInstall(app: CloudApp) {
+  if (!app.access.canInstall) {
+    pushToast(app.access.reason || '该应用需要管理员授权后才能安装', 'warning')
+    return
+  }
+  void handleInstallFromUrl(app.packageUrl, `cloud:${app.id}`)
+}
+
+function openCloudInstalledApp(app: CloudApp) {
+  const existing = installedMap.value.get(app.id)
+  if (existing) emit('open', existing)
+}
 
 // Registry store state
 interface LoadedRegistry {
@@ -288,8 +341,13 @@ function openInstalledEntry(entry: RegistryAppEntry) {
   if (existing) emit('open', existing)
 }
 
+watch(currentUser, () => {
+  void reloadCloudApps()
+})
+
 onMounted(() => {
   void refreshAllRegistries()
+  void reloadCloudApps()
 })
 </script>
 
@@ -301,6 +359,126 @@ onMounted(() => {
         <p class="page-subtitle">
           支持远程应用 URL、.zip 压缩包直链或导入本地 .zip 安装包，也可浏览静态 JSON 应用商店源。安装后的资源将完整缓存到本地，断网亦可运行。
         </p>
+      </div>
+    </div>
+
+    <!-- Cloud Management Center App Catalog -->
+    <div class="surface-card panel-card" id="cloud-app-catalog">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Mortix 应用中心</h2>
+          <p class="panel-sub">
+            由管理员上传并维护的应用目录。公开应用可直接安装；受保护或私有应用需要管理员授权。
+            <template v-if="!currentUser">
+              登录后可查看受保护应用并开启跨设备数据同步。
+            </template>
+          </p>
+        </div>
+        <div class="cloud-head-actions">
+          <span v-if="currentUser" class="cloud-user-tag">
+            已登录：{{ currentUser.displayName || currentUser.username }}
+          </span>
+          <button
+            id="btn-refresh-cloud-apps"
+            type="button"
+            class="btn btn-sm"
+            :disabled="cloudLoading"
+            @click="reloadCloudApps"
+          >
+            {{ cloudLoading ? '加载中...' : '刷新应用中心' }}
+          </button>
+        </div>
+      </div>
+
+      <p v-if="cloudError" class="registry-warn">
+        {{ cloudError }}
+        <template v-if="!authServiceAvailable">
+          （当前可能以纯静态方式预览，未连接 Cloudflare Worker 管理中心 API）
+        </template>
+      </p>
+
+      <div v-if="cloudLoading && !cloudLoaded" class="loading-text">正在加载应用中心...</div>
+
+      <div v-else-if="cloudApps.length === 0 && cloudLoaded" class="cloud-empty">
+        应用中心暂无可见应用。管理员可在管理中心上传应用。
+      </div>
+
+      <div v-else-if="cloudApps.length > 0" class="store-grid">
+        <article
+          v-for="app in cloudApps"
+          :key="app.id"
+          class="store-app-card cloud-app-card"
+          :data-cloud-app-id="app.id"
+        >
+          <div class="store-app-top">
+            <AppIcon
+              :src="app.iconUrl ?? undefined"
+              :name="app.name"
+              :theme-color="app.themeColor"
+              :size="46"
+            />
+            <div class="store-app-info">
+              <div class="store-title-row">
+                <h3 class="store-app-title">{{ app.name }}</h3>
+                <span class="version-pill">v{{ app.version }}</span>
+                <span class="visibility-badge" :class="`visibility-${app.visibility}`">
+                  {{ visibilityLabel(app.visibility) }}
+                </span>
+              </div>
+              <p class="store-app-desc">{{ app.description || '暂无描述' }}</p>
+            </div>
+          </div>
+
+          <div class="store-app-footer">
+            <div class="tag-list">
+              <span v-for="tag in app.tags" :key="tag" class="tag">{{ tag }}</span>
+              <span v-if="app.packageSize" class="tag">{{ formatBytes(app.packageSize) }}</span>
+            </div>
+
+            <div class="store-app-cta">
+              <button
+                v-if="getCloudAppState(app) !== 'install'"
+                :id="`btn-cloud-open-${app.id}`"
+                type="button"
+                class="btn btn-sm"
+                @click="openCloudInstalledApp(app)"
+              >
+                打开
+              </button>
+              <button
+                v-if="getCloudAppState(app) !== 'installed'"
+                :id="`btn-cloud-install-${app.id}`"
+                type="button"
+                class="btn btn-sm btn-primary"
+                :disabled="Boolean(installingKey) || !app.access.canInstall"
+                :title="app.access.reason || ''"
+                @click="handleCloudInstall(app)"
+              >
+                {{
+                  !app.access.canInstall
+                    ? currentUser
+                      ? '需管理员授权'
+                      : '登录后查看授权'
+                    : installingKey === `cloud:${app.id}`
+                      ? '缓存中...'
+                      : getCloudAppState(app) === 'update'
+                        ? '更新'
+                        : '安装'
+                }}
+              </button>
+              <span
+                v-else
+                class="installed-tag"
+              >
+                已安装
+              </span>
+            </div>
+          </div>
+
+          <p v-if="!app.access.canInstall && app.access.reason" class="cloud-lock-hint">
+            {{ app.access.reason }}
+          </p>
+        </article>
       </div>
     </div>
 
@@ -940,6 +1118,71 @@ onMounted(() => {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--text-muted);
+}
+
+.cloud-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-user-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
+  background: var(--success-soft);
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+.cloud-empty {
+  padding: 18px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.visibility-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.visibility-public {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--border));
+}
+
+.visibility-protected {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
+}
+
+.visibility-private {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
+}
+
+.installed-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.cloud-lock-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warning);
+  line-height: 1.45;
 }
 
 @media (max-width: 640px) {

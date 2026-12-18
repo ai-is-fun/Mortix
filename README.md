@@ -17,11 +17,13 @@ Mortix 允许用户直接通过 **远程 URL**（应用目录、`mortix-manifest
 ```text
 Mortix/
 ├── apps/
-│   └── shell/               # @mortix/shell: 宿主 PWA 壳、根 Service Worker 与应用管理界面
+│   ├── shell/               # @mortix/shell: 宿主 PWA 壳、根 Service Worker 与应用管理界面
+│   ├── admin/               # @mortix/admin: 管理中心页面（用户管理、应用上传与授权）
+│   └── worker/              # @mortix/worker: Cloudflare Worker 后端（认证、权限、增量同步、D1/R2）
 ├── packages/
-│   └── sdk/                 # @mortix/sdk: 浏览器端协议/存储/RPC SDK 与 Vite 构建插件 (@mortix/sdk/vite)
+│   └── sdk/                 # @mortix/sdk: 浏览器端协议/存储/同步/RPC SDK 与 Vite 构建插件 (@mortix/sdk/vite)
 ├── examples/
-│   ├── app-notes/           # 示例应用 1：轻笔记 (quick-notes, Vue 3 + Vite)
+│   ├── app-notes/           # 示例应用 1：轻笔记 (quick-notes, Vue 3 + Vite，已接入统一同步 API)
 │   ├── app-pomodoro/        # 示例应用 2：番茄专注 (focus-timer, Vue 3 + Vite)
 │   └── registry/            # 示例静态 CORS 应用商店构建与本地服务脚本
 └── scripts/                 # 图标生成与双进程 dev/preview 启动脚本
@@ -68,6 +70,110 @@ flowchart TB
 1. **解决跨域 `iframe` 无法离线与无法卸载清理的问题**：如果只是直接用 `<iframe>` 嵌套外部网址，宿主既不能缓存对方资源，也无法控制其离线安装与卸载后的本地数据清理。Mortix 在安装时把远程静态包一次性拉入 `mortix-app-<appId>`，运行与远程源完全解耦。
 2. **宿主与子应用互不抢占 PWA 安装名额**：浏览器按 Manifest 的 `id` / `scope` 区分不同应用。Mortix Shell 使用 `/shell/`，每个子应用使用 `/p/<appId>/`，彼此严格互斥不重叠。
 3. **同源沙箱与数据一致**：容器内 `<iframe>` 携带 `sandbox="allow-scripts allow-same-origin ..."`（必须保留 `allow-same-origin` 才能受根 Service Worker 拦截），并通过严格的 `origin` + `event.source` 校验绑定 `activeAppId`；独立打开 `/p/<appId>/` 时，`@mortix/sdk` 自动切换为直连 `mortix-app-data`，两套入口读写完全一致的本地数据。
+
+---
+
+## 管理中心与统一数据同步（Cloudflare Workers）
+
+仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
+
+- **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。
+- **管理中心（`/admin/`）**：管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权。
+- **应用中心**：管理员上传 Mortix 应用 `.zip` 后，应用会出现在 Shell 的「发现与安装 → Mortix 应用中心」。
+- **应用可见性**：
+
+  | 可见性 | 普通用户（未授权） | 普通用户（管理员授权后） | 未登录用户 |
+  | --- | --- | --- | --- |
+  | `public` | 可见、可直接安装 | 可见、可直接安装 | 可见、可直接安装 |
+  | `protected` | 登录后可见、不可安装 | 可见、可安装 | 不可见 |
+  | `private` | 不可见 | 可见、可安装 | 不可见 |
+
+- **应用版本**：当前只保留并分发最新版本；重复上传相同 `app.id` 的 `.zip` 会创建新版本并清理旧安装包。数据库通过 `app_versions` 表（含 `version` / `is_current` / `status`）预留未来多版本能力。
+- **统一增量同步接口**：Shell 通过 `@mortix/sdk` 向子应用统一暴露 `mortix.sync`，子应用无需处理登录态、请求、离线队列与冲突存储。
+
+### 同步架构（极简服务端增量同步）
+
+服务端不解析任何子应用的业务字段，只保存通用「变更日志信封（Change Envelope）」与全局单调递增游标 `seq`，并按 `user_id + app_id` 严格隔离不同用户、不同应用的数据：
+
+```text
+子应用本地表 (mortix.storage / 自有 IndexedDB)
+        │  mortix.sync.upsert / delete
+        ▼
+Shell 统一同步层 (mortix-sync IndexedDB)
+  ├── outbox      待推送变更队列（支持离线）
+  ├── cursors     每个用户 + appId 的 lastPulledSeq
+  ├── revs        已知服务端记录版本（用于乐观并发）
+  └── conflicts   冲突草稿（conflict-copy 策略）
+        │  POST /api/sync/push  /  GET /api/sync/pull
+        ▼
+Cloudflare Worker (D1)
+  ├── sync_changes  变更日志信封 + seq + eventId 幂等键 + (user_id, app_id) 索引
+  └── sync_records  当前最新态快照（便于导出或未来对接 ERP）
+```
+
+- `push`：按 `eventId` 幂等去重；当服务端当前 `rev > baseRev` 时返回 `conflicts[]`（附服务端最新记录与 `seq`），不会静默覆盖。
+- `pull`：按 `sinceSeq` 增量拉取，返回 `{ changes, nextSeq, hasMore }`。
+- SDK 冲突策略：`lww`（自动 rebase 重试，适合 settings/filters）与默认的 `conflict-copy`（保留服务端权威版本，本地改动进入冲突草稿等待用户处理）。
+- 单条 `payload` 仅建议存放轻量 JSON，大附件请走对象存储并在信封中保存 `fileKey` / `sha256`。
+
+### 子应用接入同步 API
+
+```ts
+import { createMortixApp } from '@mortix/sdk'
+
+const mortix = createMortixApp({ appId: 'my-tool' })
+
+// 当前账号同步状态（未登录时 loggedIn=false，不抛错）
+const status = await mortix.sync.status()
+
+// 写入本地同步队列（登录后自动防抖 flush；离线时保留在 outbox）
+await mortix.sync.upsert('orders', order.id, order)
+await mortix.sync.delete('orders', order.id)
+
+// 立即推送；未登录/离线会安全跳过并保留队列
+await mortix.sync.flush()
+
+// 拉取该 appId 的增量变更并按需应用
+const { changes, nextSeq } = await mortix.sync.pull({ limit: 200 })
+
+// 冲突处理
+const conflicts = await mortix.sync.getConflicts()
+await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
+```
+
+> 容器内（iframe）调用会通过 `postMessage` RPC 转发给 Mortix Shell 执行；独立窗口 `/p/<appId>/` 使用同一套引擎直连同源 API，两套入口行为一致。示例应用 `examples/app-notes` 已接入该接口。
+
+### 主要 HTTP API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | 注册账号（`ALLOW_REGISTRATION=false` 可关闭） |
+| `POST` | `/api/auth/login` / `logout` | 登录 / 退出（HttpOnly Cookie 会话） |
+| `GET` | `/api/auth/me` | 当前登录用户 |
+| `GET` | `/api/apps` | 当前调用者可见的应用列表（含 `access.canInstall`） |
+| `GET` | `/api/apps/:id/mortix-manifest.json` | 应用清单 |
+| `GET` | `/api/apps/:id/package.zip` | 应用安装包（受授权校验保护） |
+| `GET` | `/api/apps/:id/icon` | 应用图标 |
+| `POST` | `/api/sync/push` | 批量推送变更信封（需登录） |
+| `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
+| `GET/POST/PATCH/DELETE` | `/api/admin/users...` | 管理员用户管理 |
+| `PUT/POST` | `/api/admin/users/:id/grants` | 管理用户的应用授权 |
+| `GET/POST/PATCH/DELETE` | `/api/admin/apps...` | 管理员应用包上传、可见性调整与删除 |
+| `PUT` | `/api/admin/apps/:id/grants` | 管理应用可访问的用户集合 |
+
+### 本地全栈运行
+
+```bash
+pnpm install
+pnpm build                   # 依次构建 SDK、示例应用、Shell 与 Admin（输出到 apps/shell/dist）
+pnpm db:migrate:local        # 初始化本地 D1 表结构（wrangler --local）
+pnpm dev:worker              # 启动 Worker（默认 http://127.0.0.1:8787）
+```
+
+- Mortix Shell：`http://127.0.0.1:8787/shell/`
+- 管理中心：`http://127.0.0.1:8787/admin/`
+- 默认管理员（仅用于本地/演示，生产务必覆盖）：`admin` / `mortix-admin`（见 [wrangler.jsonc](file:///workspace/wrangler.jsonc) 的 `vars`）
+- 应用上传包结构：`mortix-manifest.json` 位于 `.zip` 根目录或单层子目录，与 Mortix 安装包规范一致。
 
 ---
 
@@ -128,7 +234,29 @@ pnpm test
 
 ## 部署到 Cloudflare Workers（单项目静态资源部署）
 
-仓库根目录已包含 [wrangler.jsonc](file:///home/antigravity/ai-is-fun/Mortix/wrangler.jsonc) 与 Cloudflare `_headers` / `404.html` 配置，并将官方应用商店自动打包至 `apps/shell/dist/store/`。
+仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell、官方示例商店与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。需要在 Cloudflare 账号中准备：
+
+- 一个 **D1** 数据库：`mortix-db`（绑定为 `DB`）
+- 一个 **R2** 存储桶：`mortix-app-packages`（绑定为 `APP_BUCKET`）
+
+### 初始化资源与本地部署
+
+```bash
+pnpm install
+npx wrangler d1 create mortix-db
+# 将上一步输出的 database_id 填入 wrangler.jsonc 的 d1_databases[0].database_id
+npx wrangler r2 bucket create mortix-app-packages
+npx wrangler d1 migrations apply mortix-db --remote
+npx wrangler secret put ADMIN_PASSWORD
+# 可选：ALLOW_REGISTRATION=false 关闭自助注册；SESSION_TTL_DAYS 调整会话时长
+pnpm build
+npx wrangler deploy
+```
+
+首次部署后访问：
+
+- `https://<你的 worker 域名>/shell/`：Mortix Shell
+- `https://<你的 worker 域名>/admin/`：管理中心（使用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登录；首个管理员会在首次认证请求时自动写入 D1）
 
 ### 方式一：Git 自动部署（Cloudflare Workers Builds）
 
@@ -139,15 +267,7 @@ pnpm test
 - **Deploy command**：`npx wrangler deploy`
 - **Node version**（可选环境变量）：`NODE_VERSION=22`（`package.json` 已固定 `packageManager: "pnpm@12.21.0"`）
 
-### 方式二：本地 CLI 一键部署
-
-```bash
-pnpm install
-pnpm build
-npx wrangler deploy
-```
-
-> **提示**：默认内置的 `/store/registry.json` 已带 CORS 响应头，部署后即可直接在线体验浏览商店、安装应用、独立 PWA 桌面安装、断网离线运行与卸载。后续若将应用商店拆为独立域名，只需在部署宿主壳时设置环境变量 `VITE_DEFAULT_REGISTRY_URL=https://你的商店域名/registry.json` 即可。
+> 自动部署前仍需手动完成一次 D1/R2 创建、`database_id` 替换与远端迁移（见上方初始化命令）。`ADMIN_PASSWORD` 建议使用 `wrangler secret put` 配置，不要提交到仓库；仓库内 `wrangler.jsonc` 的 `admin / mortix-admin` 仅用于本地演示。
 >
 > **重要（HTTPS 要求）**：由于浏览器安全规范将 Cache Storage（`caches`）与 Service Worker 限制在 **安全上下文（Secure Context）** 中（即 `https://` 或本机 `http://localhost`），**线上部署版本必须通过 `https://` 访问**，否则应用安装与离线托管将无法使用。绑定自定义域名时，请在 Cloudflare 开启 **Always Use HTTPS**；若自建服务器托管，请通过 Nginx / Caddy 等反向代理配置有效 TLS 证书并跳转 HTTPS。
 
@@ -264,4 +384,4 @@ mortix.theme.onChange((nextTheme) => {
 
 - **应用商店与版本治理**：支持多商店订阅、更新提醒徽标、清单数字签名校验与更细粒度的权限弹窗授权。
 - **非可信第三方应用强隔离**：当前 v0.1 侧重自建或可信来源的个人工具（同源子路径共享 SW）。若未来开放任意未审核第三方上架商店，建议采用子域名通配符（`<appId>.apps.example.com`）实现浏览器级 Origin 隔离。
-- **Local-First 数据同步**：在宿主与 `@mortix/sdk` 层统一扩展增量同步协议（如 TinyBase / CRDT / WebDAV），让所有已安装插件天然获得跨设备同步能力。
+- **Local-First 数据同步**：已通过 `@mortix/sdk` 的 `mortix.sync` 与 Cloudflare Worker + D1 落地增量同步（离线 Outbox、游标、幂等、冲突草稿与 `lww` 策略）；后续可扩展配额计费、多版本应用与 CRDT/大附件对象存储。
