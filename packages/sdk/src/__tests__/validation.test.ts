@@ -112,6 +112,33 @@ describe('validation utilities', () => {
     ).toThrow()
   })
 
+  it('normalizes manifest tags and rejects invalid tag declarations', () => {
+    const manifest = validateAppManifest({
+      schemaVersion: 1,
+      id: 'quick-notes',
+      name: '轻笔记',
+      version: '1.0.0',
+      description: 'Offline notes',
+      tags: [' 效率 ', '笔记', '效率', ''],
+      icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
+      files: ['index.html'],
+    })
+    expect(manifest.tags).toEqual(['效率', '笔记'])
+
+    expect(() =>
+      validateAppManifest({
+        schemaVersion: 1,
+        id: 'quick-notes',
+        name: '轻笔记',
+        version: '1.0.0',
+        description: 'Offline notes',
+        tags: '效率',
+        icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
+        files: ['index.html'],
+      }),
+    ).toThrow(/tags/)
+  })
+
   it('validates registry index and resolves relative manifestUrl and packageUrl', () => {
     const registry = validateRegistryIndex(
       {

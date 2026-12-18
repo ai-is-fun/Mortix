@@ -43,15 +43,22 @@ const grantsSelection = ref<string[]>([])
 const savingGrants = ref(false)
 const grantsError = ref<string | null>(null)
 
+const editingApp = ref<AdminApp | null>(null)
+const editVisibility = ref<AppVisibility>('protected')
+const editTags = ref('')
+const savingEdit = ref(false)
+const editError = ref<string | null>(null)
+
 const visibilityOptions: { value: AppVisibility; label: string; hint: string }[] = [
   { value: 'public', label: 'public · 公开', hint: '所有用户可见并可直接安装' },
   { value: 'protected', label: 'protected · 授权可装', hint: '所有人可见，登录并授权后允许安装' },
   { value: 'private', label: 'private · 私有', hint: '仅管理员、安装员或授权用户可见并可安装' },
 ]
 
-const uploadVisibilityHint = computed(
-  () => visibilityOptions.find((opt) => opt.value === uploadVisibility.value)?.hint ?? '',
-)
+const uploadVisibilityHint = computed(() => {
+  const base = visibilityOptions.find((opt) => opt.value === uploadVisibility.value)?.hint ?? ''
+  return `${base}。更新已有应用时会自动沿用旧版本可见性。`
+})
 
 async function load() {
   loading.value = true
@@ -139,6 +146,49 @@ async function handleVisibilityChange(app: AdminApp, event: Event) {
   } catch (err) {
     select.value = app.visibility
     emit('notify', err instanceof Error ? err.message : '更新可见性失败', 'error')
+  }
+}
+
+function parseTagInput(raw: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const part of raw.split(/[,，]/g)) {
+    const tag = part.trim()
+    if (!tag || seen.has(tag)) continue
+    seen.add(tag)
+    result.push(tag)
+    if (result.length >= 20) break
+  }
+  return result
+}
+
+function openEdit(app: AdminApp) {
+  editingApp.value = app
+  editVisibility.value = app.visibility
+  editTags.value = app.tags.join(', ')
+  editError.value = null
+}
+
+async function handleSaveEdit() {
+  const target = editingApp.value
+  if (!target || savingEdit.value) return
+  editError.value = null
+  savingEdit.value = true
+  try {
+    const updated = await updateApp(target.id, {
+      visibility: editVisibility.value,
+      tags: parseTagInput(editTags.value),
+    })
+    const idx = apps.value.findIndex((item) => item.id === target.id)
+    if (idx >= 0) apps.value[idx] = { ...apps.value[idx]!, ...updated }
+    editingApp.value = null
+    emit('notify', `已更新应用「${target.name}」`, 'success')
+    emit('changed')
+    await load()
+  } catch (err) {
+    editError.value = err instanceof Error ? err.message : '保存应用信息失败'
+  } finally {
+    savingEdit.value = false
   }
 }
 
@@ -232,7 +282,7 @@ onMounted(() => {
         <div>
           <h2 class="card-title">上传新应用 / 更新版本</h2>
           <p class="card-sub">
-            应用包内需包含 <code>mortix-manifest.json</code>（位于包根目录或单层子目录），服务端会校验清单与资源完整性。
+            应用包内需包含 <code>mortix-manifest.json</code>（位于包根目录或单层子目录），服务端会校验清单与资源完整性，并自动读取清单中的 <code>tags</code> 标签。更新已有应用时会沿用旧版本可见性并合并历史标签。
           </p>
         </div>
       </div>
@@ -274,7 +324,7 @@ onMounted(() => {
           <span class="field-hint">{{ uploadVisibilityHint }}</span>
         </label>
         <label class="field">
-          <span class="field-label">标签（可选）</span>
+          <span class="field-label">补充标签（可选）</span>
           <input
             v-model="uploadTags"
             class="input"
@@ -282,7 +332,9 @@ onMounted(() => {
             placeholder="用逗号分隔，例如：效率, 笔记"
             :disabled="uploading"
           />
-          <span class="field-hint">仅用于壳内应用中心展示与分类。</span>
+          <span class="field-hint">
+            服务端会自动读取包内 mortix-manifest.json 的 tags，并与旧版本已设置的标签及此处补充标签合并。
+          </span>
         </label>
       </div>
 
@@ -368,6 +420,7 @@ onMounted(() => {
           </label>
 
           <div class="app-actions">
+            <button class="btn btn-sm" type="button" @click="openEdit(app)">编辑</button>
             <button class="btn btn-sm" type="button" @click="openGrants(app)">
               授权用户（{{ app.grantedUserIds.length }}）
             </button>
@@ -385,6 +438,46 @@ onMounted(() => {
     </div>
 
     <Teleport to="body">
+      <div v-if="editingApp" class="modal-overlay" @click.self="!savingEdit && (editingApp = null)">
+        <div class="modal-card">
+          <div class="modal-head">
+            <div>
+              <h2 class="modal-title">编辑应用：{{ editingApp.name }}</h2>
+              <p class="modal-sub">修改已上架应用的可见性与标签。</p>
+            </div>
+            <button class="btn btn-sm btn-ghost" type="button" @click="editingApp = null">✕</button>
+          </div>
+          <form class="modal-body" @submit.prevent="handleSaveEdit">
+            <label class="field">
+              <span class="field-label">可见性</span>
+              <select v-model="editVisibility" class="select" :disabled="savingEdit">
+                <option v-for="opt in visibilityOptions" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">标签</span>
+              <input
+                v-model="editTags"
+                class="input"
+                type="text"
+                placeholder="用逗号分隔，例如：效率, 笔记"
+                :disabled="savingEdit"
+              />
+              <span class="field-hint">最多 20 个标签，自动去重；留空表示清除标签。</span>
+            </label>
+            <p v-if="editError" class="error-banner">{{ editError }}</p>
+            <div class="modal-foot">
+              <button class="btn" type="button" :disabled="savingEdit" @click="editingApp = null">取消</button>
+              <button class="btn btn-primary" type="submit" :disabled="savingEdit">
+                {{ savingEdit ? '保存中...' : '保存修改' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <div v-if="grantsApp" class="modal-overlay" @click.self="!savingGrants && (grantsApp = null)">
         <div class="modal-card modal-wide">
           <div class="modal-head">

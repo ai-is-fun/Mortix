@@ -30,6 +30,7 @@ Options:
   --author <author>         Author name
   --theme-color <hex>       Theme color (e.g. "#2563eb")
   --background-color <hex>  Splash background color (e.g. "#ffffff")
+  --tags <list>             Comma-separated tags (e.g. "效率,笔记")
   --entry <rel-path>        HTML entry relative path (default: "index.html")
   --permissions <list>      Comma-separated permissions ("storage,notify")
   --no-strip-crossorigin    Do not strip crossorigin attributes from entry HTML
@@ -72,6 +73,7 @@ function parseArgs(argv) {
     ['--author', 'author'],
     ['--theme-color', 'themeColor'],
     ['--background-color', 'backgroundColor'],
+    ['--tags', 'tags'],
     ['--entry', 'entry'],
     ['--permissions', 'permissions'],
   ])
@@ -234,6 +236,25 @@ function validateAndNormalizeManifest(raw) {
     }
   }
 
+  let tags
+  if (raw.tags !== undefined) {
+    if (!Array.isArray(raw.tags)) {
+      throw new Error('tags must be an array of strings')
+    }
+    const seen = new Set()
+    tags = []
+    for (const item of raw.tags) {
+      if (typeof item !== 'string') {
+        throw new Error('tags must be an array of strings')
+      }
+      const tag = item.trim()
+      if (!tag || seen.has(tag)) continue
+      seen.add(tag)
+      tags.push(tag)
+      if (tags.length >= 20) break
+    }
+  }
+
   let permissions
   if (raw.permissions !== undefined) {
     if (!Array.isArray(raw.permissions)) {
@@ -268,6 +289,9 @@ function validateAndNormalizeManifest(raw) {
   }
   if (typeof raw.backgroundColor === 'string' && raw.backgroundColor.trim()) {
     manifest.backgroundColor = raw.backgroundColor.trim()
+  }
+  if (tags !== undefined && tags.length > 0) {
+    manifest.tags = tags
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -330,6 +354,14 @@ async function main() {
       .filter(Boolean)
   }
 
+  let tags = config.tags
+  if (cli.tags !== undefined) {
+    tags = cli.tags
+      .split(/[,，]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
   const candidate = {
     schemaVersion: 1,
     id: cli.id ?? config.id,
@@ -340,6 +372,7 @@ async function main() {
     author: cli.author ?? config.author,
     themeColor: cli.themeColor ?? config.themeColor,
     backgroundColor: cli.backgroundColor ?? config.backgroundColor,
+    tags,
     entry,
     icons,
     files,

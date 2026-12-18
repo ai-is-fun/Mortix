@@ -21,6 +21,7 @@ export interface MortixAppManifest {
   author?: string
   themeColor?: string
   backgroundColor?: string
+  tags?: string[]
   entry: string
   icons: MortixAppIcon[]
   files: string[]
@@ -36,6 +37,7 @@ export interface MortixAppPluginOptions {
   author?: string
   themeColor?: string
   backgroundColor?: string
+  tags?: string[]
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -155,6 +157,25 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  let tags: string[] | undefined
+  if (obj.tags !== undefined) {
+    if (!Array.isArray(obj.tags)) {
+      throw new Error('[mortixAppPlugin] tags 必须是字符串数组')
+    }
+    const seen = new Set<string>()
+    tags = []
+    for (const item of obj.tags) {
+      if (typeof item !== 'string') {
+        throw new Error('[mortixAppPlugin] tags 中每一项必须是字符串')
+      }
+      const tag = item.trim()
+      if (!tag || seen.has(tag)) continue
+      seen.add(tag)
+      tags.push(tag)
+      if (tags.length >= 20) break
+    }
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -190,6 +211,9 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (typeof obj.backgroundColor === 'string' && obj.backgroundColor.trim()) {
     manifest.backgroundColor = obj.backgroundColor.trim()
+  }
+  if (tags !== undefined && tags.length > 0) {
+    manifest.tags = tags
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -285,6 +309,7 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         author: options.author,
         themeColor: options.themeColor,
         backgroundColor: options.backgroundColor,
+        tags: options.tags,
         entry,
         icons: options.icons,
         files,

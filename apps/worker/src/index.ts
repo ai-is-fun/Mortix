@@ -29,7 +29,13 @@ import {
   handlePublicGetPackage,
   handlePublicListApps,
 } from './apps.js'
-import { handleSyncPull, handleSyncPush } from './sync.js'
+import {
+  handleAdminListSyncChanges,
+  handleAdminListSyncRecords,
+  handleAdminSyncSummary,
+  handleSyncPull,
+  handleSyncPush,
+} from './sync.js'
 import { ensureSchema } from './db.js'
 import {
   handleAdminGetSettings,
@@ -134,6 +140,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (pathname === '/api/admin/settings') {
       if (method === 'GET') return handleAdminGetSettings(env)
       if (method === 'PUT') return handleAdminUpdateSettings(request, env)
+    }
+
+    if (pathname === '/api/admin/sync' && method === 'GET') {
+      return handleAdminSyncSummary(env)
+    }
+    if (pathname === '/api/admin/sync/records' && method === 'GET') {
+      return handleAdminListSyncRecords(request, env)
+    }
+    if (pathname === '/api/admin/sync/changes' && method === 'GET') {
+      return handleAdminListSyncChanges(request, env)
     }
 
     const adminAppGrantsMatch = pathname.match(/^\/api\/admin\/apps\/([^/]+)\/grants$/)

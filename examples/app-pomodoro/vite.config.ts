@@ -19,6 +19,7 @@ export default defineConfig({
       author: 'Mortix',
       themeColor: '#dc2626',
       backgroundColor: '#fef2f2',
+      tags: ['专注', '计时'],
       icons: [
         {
           src: 'icons/icon-192.png',

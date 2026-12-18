@@ -14,6 +14,7 @@ export interface MortixAppPluginOptions {
   author?: string
   themeColor?: string
   backgroundColor?: string
+  tags?: string[]
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -89,6 +90,7 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         author: options.author,
         themeColor: options.themeColor,
         backgroundColor: options.backgroundColor,
+        tags: options.tags,
         entry,
         icons: options.icons,
         files,

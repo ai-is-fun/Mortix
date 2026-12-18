@@ -51,6 +51,76 @@ export interface OverviewStats {
   syncChanges: number
 }
 
+export interface AdminSyncSummaryItem {
+  userId: string
+  username: string
+  displayName: string | null
+  appId: string
+  appName: string
+  appVersion: string | null
+  records: number
+  deletedRecords: number
+  changes: number
+  lastUpdatedAt: number | null
+}
+
+export interface AdminSyncTotals {
+  records: number
+  deletedRecords: number
+  changes: number
+}
+
+export interface AdminSyncRecord {
+  userId: string
+  appId: string
+  collection: string
+  recordId: string
+  rev: number
+  deleted: boolean
+  payload: unknown
+  updatedSeq: number
+  updatedAt: number
+  clientId: string | null
+}
+
+export interface AdminSyncChange {
+  seq: number
+  userId: string
+  appId: string
+  collection: string
+  recordId: string
+  rev: number
+  op: 'upsert' | 'delete'
+  payload: unknown
+  updatedAt: number
+  clientId: string
+  eventId: string
+}
+
+export interface AdminSyncRecordListResponse {
+  ok: boolean
+  records: AdminSyncRecord[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export interface AdminSyncChangeListResponse {
+  ok: boolean
+  changes: AdminSyncChange[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export interface AdminSyncSummaryResponse {
+  ok: boolean
+  summary: AdminSyncSummaryItem[]
+  totals: AdminSyncTotals
+}
+
 export type SettingSource = 'database' | 'env' | 'default'
 
 export interface SystemSettings {

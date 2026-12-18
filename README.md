@@ -77,7 +77,7 @@ flowchart TB
 仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
 
 - **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。关闭自助注册后，Shell 登录弹窗不再显示注册入口。
-- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、应用工作区共用顶部导航、主题切换和 Service Worker 离线预缓存。管理员登录后顶部出现「管理中心」页签，直接访问 `/admin/` 也会渲染在同一 SPA 内；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性、按用户或按应用授权，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、应用工作区共用顶部导航、主题切换和 Service Worker 离线预缓存。管理员登录后顶部出现「管理中心」页签，直接访问 `/admin/` 也会渲染在同一 SPA 内；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性/标签编辑、按用户或按应用授权、在「同步数据」中按用户与应用审核同步记录与变更历史，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
 - **用户角色**：
   - `admin` 管理员：拥有管理中心全部权限，可查看并安装全部应用。
   - `installer` 安装员：默认允许查看并安装全部应用（含 `private`），无管理中心权限。
@@ -93,7 +93,7 @@ flowchart TB
 
   > 管理员与安装员角色不受上表限制，始终可查看并安装全部应用。
 
-- **应用版本**：当前只保留并分发最新版本；重复上传相同 `app.id` 的 `.zip` 会创建新版本并清理旧安装包。数据库通过 `app_versions` 表（含 `version` / `is_current` / `status`）预留未来多版本能力。
+- **应用版本与标签**：当前只保留并分发最新版本；重复上传相同 `app.id` 的 `.zip` 会创建新版本并清理旧安装包，同时自动沿用旧版本可见性，并合并旧版本标签与包内 `mortix-manifest.json` 的 `tags`（上传时填写的补充标签也会合并去重）。数据库通过 `app_versions` 表（含 `version` / `is_current` / `status`）预留未来多版本能力。
 - **统一增量同步接口**：Shell 通过 `@mortix/sdk` 向子应用统一暴露 `mortix.sync`，子应用无需处理登录态、请求、离线队列与冲突存储。
 
 ### 同步架构（极简服务端增量同步）
@@ -164,8 +164,11 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
 | `GET/POST/PATCH/DELETE` | `/api/admin/users...` | 管理员用户管理 |
 | `PUT/POST` | `/api/admin/users/:id/grants` | 管理用户的应用授权 |
-| `GET/POST/PATCH/DELETE` | `/api/admin/apps...` | 管理员应用包上传、可见性调整与删除 |
+| `GET/POST/PATCH/DELETE` | `/api/admin/apps...` | 管理员应用包上传、可见性与标签调整及删除 |
 | `PUT` | `/api/admin/apps/:id/grants` | 管理应用可访问的用户集合 |
+| `GET` | `/api/admin/sync` | 查看用户同步数据概览（按 user_id + app_id 聚合） |
+| `GET` | `/api/admin/sync/records` | 查看同步当前记录（支持 `userId` / `appId` / `collection` 过滤与分页） |
+| `GET` | `/api/admin/sync/changes` | 查看同步变更历史（支持 `userId` / `appId` / `collection` 过滤与分页） |
 | `GET/PUT` | `/api/admin/settings` | 查看/覆盖系统设置（`allowRegistration`、`sessionTtlDays`，传 `null` 恢复环境变量默认） |
 
 ### 本地全栈运行

@@ -17,6 +17,7 @@ export interface MortixAppManifest {
   author?: string
   themeColor?: string
   backgroundColor?: string
+  tags?: string[]
   entry: string
   icons: MortixAppIcon[]
   files: string[]

@@ -21,6 +21,7 @@ import {
 const emit = defineEmits<{
   (e: 'notify', message: string, variant?: 'info' | 'success' | 'warning' | 'error'): void
   (e: 'changed'): void
+  (e: 'view-sync', userId: string): void
 }>()
 
 const users = ref<AdminUser[]>([])
@@ -297,6 +298,9 @@ onMounted(() => {
                 <div class="action-row">
                   <button class="btn btn-sm" type="button" @click="openEdit(user)">编辑</button>
                   <button class="btn btn-sm" type="button" @click="openGrants(user)">授权</button>
+                  <button class="btn btn-sm" type="button" @click="emit('view-sync', user.id)">
+                    同步数据
+                  </button>
                   <button
                     class="btn btn-sm btn-danger"
                     type="button"

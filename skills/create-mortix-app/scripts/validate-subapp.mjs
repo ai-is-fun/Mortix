@@ -186,6 +186,19 @@ async function main() {
     warnings.push('Manifest missing "backgroundColor" (recommended for PWA splash background)')
   }
 
+  // 1.5 Tags
+  if (manifest.tags !== undefined) {
+    if (!Array.isArray(manifest.tags)) {
+      errors.push('Manifest "tags" must be an array of strings')
+    } else {
+      for (const tag of manifest.tags) {
+        if (typeof tag !== 'string' || !tag.trim()) {
+          errors.push(`Manifest "tags" contains invalid tag: ${JSON.stringify(tag)}`)
+        }
+      }
+    }
+  }
+
   // 2. Permissions
   if (manifest.permissions !== undefined) {
     if (!Array.isArray(manifest.permissions)) {

@@ -6,9 +6,10 @@ import { getOverview } from './api.js'
 import type { OverviewStats } from './types.js'
 import AppsPanel from './components/AppsPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import SyncPanel from './components/SyncPanel.vue'
 import UsersPanel from './components/UsersPanel.vue'
 
-type AdminSection = 'overview' | 'users' | 'apps' | 'settings'
+type AdminSection = 'overview' | 'users' | 'apps' | 'sync' | 'settings'
 
 const emit = defineEmits<{
   (e: 'require-login'): void
@@ -19,6 +20,7 @@ const activeSection = ref<AdminSection>('overview')
 const stats = ref<OverviewStats | null>(null)
 const statsLoading = ref(false)
 const statsError = ref<string | null>(null)
+const syncInitialUserId = ref('')
 
 async function loadStats() {
   if (currentUser.value?.role !== 'admin') return
@@ -38,6 +40,11 @@ function switchSection(section: AdminSection) {
   if (section === 'overview') {
     void loadStats()
   }
+}
+
+function openSyncForUser(userId?: string) {
+  syncInitialUserId.value = userId ?? ''
+  activeSection.value = 'sync'
 }
 
 function notify(message: string, variant: 'info' | 'success' | 'warning' | 'error' = 'info') {
@@ -122,6 +129,15 @@ onMounted(() => {
           应用管理
         </button>
         <button
+          id="admin-tab-sync"
+          type="button"
+          class="admin-tab"
+          :class="{ active: activeSection === 'sync' }"
+          @click="openSyncForUser()"
+        >
+          同步数据
+        </button>
+        <button
           id="admin-tab-settings"
           type="button"
           class="admin-tab"
@@ -154,11 +170,11 @@ onMounted(() => {
           <strong class="stat-value">{{ stats?.apps ?? '—' }}</strong>
           <span class="stat-desc">支持 public / protected / private</span>
         </button>
-        <div class="stat-card surface-card">
+        <button class="stat-card surface-card" type="button" @click="openSyncForUser()">
           <span class="stat-label">同步变更日志</span>
           <strong class="stat-value">{{ stats?.syncChanges ?? '—' }}</strong>
-          <span class="stat-desc">按 user_id + app_id 严格隔离</span>
-        </div>
+          <span class="stat-desc">按 user_id + app_id 严格隔离，点击审核数据</span>
+        </button>
       </div>
 
       <div class="info-grid">
@@ -188,6 +204,12 @@ onMounted(() => {
       v-else-if="activeSection === 'users'"
       @notify="notify"
       @changed="loadStats"
+      @view-sync="openSyncForUser"
+    />
+
+    <SyncPanel
+      v-else-if="activeSection === 'sync'"
+      :initial-user-id="syncInitialUserId"
     />
 
     <SettingsPanel

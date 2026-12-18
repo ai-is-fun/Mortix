@@ -1,6 +1,9 @@
 import { withBase } from '../core/base-url.js'
 import type {
   AdminApp,
+  AdminSyncChangeListResponse,
+  AdminSyncRecordListResponse,
+  AdminSyncSummaryResponse,
   AdminUser,
   AppVisibility,
   AuthMeResponse,
@@ -232,6 +235,41 @@ export async function replaceAppGrants(appId: string, userIds: string[]): Promis
     },
   )
   return data.grantedUserIds
+}
+
+export async function getSyncSummary(): Promise<AdminSyncSummaryResponse> {
+  return request<AdminSyncSummaryResponse>('/api/admin/sync')
+}
+
+export interface SyncQueryParams {
+  userId?: string
+  appId?: string
+  collection?: string
+  limit?: number
+  offset?: number
+}
+
+function buildSyncQuery(params: SyncQueryParams): string {
+  const search = new URLSearchParams()
+  if (params.userId) search.set('userId', params.userId)
+  if (params.appId) search.set('appId', params.appId)
+  if (params.collection) search.set('collection', params.collection)
+  if (params.limit !== undefined) search.set('limit', String(params.limit))
+  if (params.offset !== undefined) search.set('offset', String(params.offset))
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
+
+export async function listSyncRecords(
+  params: SyncQueryParams = {},
+): Promise<AdminSyncRecordListResponse> {
+  return request<AdminSyncRecordListResponse>(`/api/admin/sync/records${buildSyncQuery(params)}`)
+}
+
+export async function listSyncChanges(
+  params: SyncQueryParams = {},
+): Promise<AdminSyncChangeListResponse> {
+  return request<AdminSyncChangeListResponse>(`/api/admin/sync/changes${buildSyncQuery(params)}`)
 }
 
 export function formatBytes(bytes: number): string {

@@ -19,6 +19,7 @@ export default defineConfig({
       author: 'Mortix',
       themeColor: '#d97706',
       backgroundColor: '#fffdf8',
+      tags: ['笔记', '效率'],
       icons: [
         {
           src: 'icons/icon-192.png',

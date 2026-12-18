@@ -107,6 +107,296 @@ export async function handleSyncPull(
   })
 }
 
+const MAX_ADMIN_PAGE_LIMIT = 500
+
+function parseAdminPagination(url: URL): { limit: number; offset: number } {
+  const limitRaw = url.searchParams.get('limit')
+  const limitNum = limitRaw === null ? 100 : Number(limitRaw)
+  const limit = Number.isFinite(limitNum)
+    ? Math.min(Math.max(Math.floor(limitNum), 1), MAX_ADMIN_PAGE_LIMIT)
+    : 100
+  const offsetRaw = url.searchParams.get('offset')
+  const offsetNum = offsetRaw === null ? 0 : Number(offsetRaw)
+  const offset = Number.isFinite(offsetNum) ? Math.max(Math.floor(offsetNum), 0) : 0
+  return { limit, offset }
+}
+
+function parseOptionalFilter(raw: string | null, field: string, maxLength: number): string | null {
+  if (raw === null) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  return validateIdentifier(trimmed, field, maxLength)
+}
+
+interface AdminSyncSummaryAggRow {
+  user_id: string
+  app_id: string
+  records?: number
+  deleted_records?: number | null
+  changes?: number
+  last_updated_at: number | null
+}
+
+interface AdminSyncRecordRow {
+  user_id: string
+  app_id: string
+  collection: string
+  record_id: string
+  rev: number
+  deleted: number
+  payload: string | null
+  updated_seq: number
+  updated_at: number
+  client_id: string | null
+}
+
+interface AdminSyncChangeRow extends SyncChangeRow {
+  user_id: string
+  app_id: string
+}
+
+function mapAdminRecordRow(row: AdminSyncRecordRow): Record<string, unknown> {
+  const deleted = Boolean(row.deleted)
+  return {
+    userId: row.user_id,
+    appId: row.app_id,
+    collection: row.collection,
+    recordId: row.record_id,
+    rev: row.rev,
+    deleted,
+    payload: deleted ? null : safeJsonParse<unknown>(row.payload, null),
+    updatedSeq: row.updated_seq,
+    updatedAt: row.updated_at,
+    clientId: row.client_id,
+  }
+}
+
+function mapAdminChangeRow(row: AdminSyncChangeRow): Record<string, unknown> {
+  return {
+    seq: row.seq,
+    userId: row.user_id,
+    appId: row.app_id,
+    collection: row.collection,
+    recordId: row.record_id,
+    rev: row.rev,
+    op: row.op,
+    payload: row.op === 'delete' ? null : safeJsonParse<unknown>(row.payload, null),
+    updatedAt: row.updated_at,
+    clientId: row.client_id,
+    eventId: row.event_id,
+  }
+}
+
+export async function handleAdminSyncSummary(env: Env): Promise<Response> {
+  const [recordRowsRes, changeRowsRes, usersRes, appsRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT user_id, app_id, COUNT(*) AS records,
+              SUM(CASE WHEN deleted = 1 THEN 1 ELSE 0 END) AS deleted_records,
+              MAX(updated_at) AS last_updated_at
+       FROM sync_records
+       GROUP BY user_id, app_id`,
+    ).all<AdminSyncSummaryAggRow>(),
+    env.DB.prepare(
+      `SELECT user_id, app_id, COUNT(*) AS changes, MAX(updated_at) AS last_updated_at
+       FROM sync_changes
+       GROUP BY user_id, app_id`,
+    ).all<AdminSyncSummaryAggRow>(),
+    env.DB.prepare('SELECT id, username, display_name FROM users').all<{
+      id: string
+      username: string
+      display_name: string | null
+    }>(),
+    env.DB.prepare(
+      `SELECT a.id, v.version, v.manifest_json
+       FROM apps a
+       LEFT JOIN app_versions v ON v.app_id = a.id AND v.is_current = 1`,
+    ).all<{ id: string; version: string | null; manifest_json: string | null }>(),
+  ])
+
+  const users = new Map<string, { username: string; displayName: string | null }>()
+  for (const row of usersRes.results ?? []) {
+    users.set(row.id, { username: row.username, displayName: row.display_name })
+  }
+  const apps = new Map<string, { name: string; version: string | null }>()
+  for (const row of appsRes.results ?? []) {
+    const manifest = safeJsonParse<{ name?: string }>(row.manifest_json, {})
+    apps.set(row.id, { name: manifest.name ?? row.id, version: row.version ?? null })
+  }
+
+  const items = new Map<
+    string,
+    {
+      userId: string
+      username: string
+      displayName: string | null
+      appId: string
+      appName: string
+      appVersion: string | null
+      records: number
+      deletedRecords: number
+      changes: number
+      lastUpdatedAt: number | null
+    }
+  >()
+
+  const ensureItem = (userId: string, appId: string) => {
+    const key = `${userId}::${appId}`
+    let item = items.get(key)
+    if (!item) {
+      const userInfo = users.get(userId)
+      const appInfo = apps.get(appId)
+      item = {
+        userId,
+        username: userInfo?.username ?? userId,
+        displayName: userInfo?.displayName ?? null,
+        appId,
+        appName: appInfo?.name ?? appId,
+        appVersion: appInfo?.version ?? null,
+        records: 0,
+        deletedRecords: 0,
+        changes: 0,
+        lastUpdatedAt: null,
+      }
+      items.set(key, item)
+    }
+    return item
+  }
+
+  for (const row of recordRowsRes.results ?? []) {
+    const item = ensureItem(row.user_id, row.app_id)
+    item.records = Number(row.records ?? 0)
+    item.deletedRecords = Number(row.deleted_records ?? 0)
+    if (row.last_updated_at !== null && row.last_updated_at !== undefined) {
+      item.lastUpdatedAt = Math.max(item.lastUpdatedAt ?? 0, Number(row.last_updated_at))
+    }
+  }
+  for (const row of changeRowsRes.results ?? []) {
+    const item = ensureItem(row.user_id, row.app_id)
+    item.changes = Number(row.changes ?? 0)
+    if (row.last_updated_at !== null && row.last_updated_at !== undefined) {
+      item.lastUpdatedAt = Math.max(item.lastUpdatedAt ?? 0, Number(row.last_updated_at))
+    }
+  }
+
+  const summary = Array.from(items.values()).sort(
+    (a, b) =>
+      (b.lastUpdatedAt ?? 0) - (a.lastUpdatedAt ?? 0) ||
+      a.username.localeCompare(b.username) ||
+      a.appId.localeCompare(b.appId),
+  )
+  const totals = summary.reduce(
+    (acc, item) => {
+      acc.records += item.records
+      acc.deletedRecords += item.deletedRecords
+      acc.changes += item.changes
+      return acc
+    },
+    { records: 0, deletedRecords: 0, changes: 0 },
+  )
+
+  return jsonResponse({ ok: true, summary, totals })
+}
+
+export async function handleAdminListSyncRecords(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const userId = parseOptionalFilter(url.searchParams.get('userId'), 'userId', 128)
+  const appIdRaw = parseOptionalFilter(url.searchParams.get('appId'), 'appId', 64)
+  const appId = appIdRaw ? validateAppId(appIdRaw) : null
+  const collection = parseOptionalFilter(url.searchParams.get('collection'), 'collection', 64)
+  const { limit, offset } = parseAdminPagination(url)
+
+  const where: string[] = []
+  const bindings: unknown[] = []
+  if (userId) {
+    where.push('user_id = ?')
+    bindings.push(userId)
+  }
+  if (appId) {
+    where.push('app_id = ?')
+    bindings.push(appId)
+  }
+  if (collection) {
+    where.push('collection = ?')
+    bindings.push(collection)
+  }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+
+  const totalRow = await env.DB.prepare(`SELECT COUNT(*) AS count FROM sync_records ${whereSql}`)
+    .bind(...bindings)
+    .first<{ count: number }>()
+  const rowsRes = await env.DB.prepare(
+    `SELECT user_id, app_id, collection, record_id, rev, deleted, payload, updated_seq,
+            updated_at, client_id
+     FROM sync_records
+     ${whereSql}
+     ORDER BY updated_at DESC, user_id ASC, app_id ASC, collection ASC, record_id ASC
+     LIMIT ? OFFSET ?`,
+  )
+    .bind(...bindings, limit, offset)
+    .all<AdminSyncRecordRow>()
+
+  const total = Number(totalRow?.count ?? 0)
+  const records = (rowsRes.results ?? []).map(mapAdminRecordRow)
+  return jsonResponse({
+    ok: true,
+    records,
+    total,
+    limit,
+    offset,
+    hasMore: offset + records.length < total,
+  })
+}
+
+export async function handleAdminListSyncChanges(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const userId = parseOptionalFilter(url.searchParams.get('userId'), 'userId', 128)
+  const appIdRaw = parseOptionalFilter(url.searchParams.get('appId'), 'appId', 64)
+  const appId = appIdRaw ? validateAppId(appIdRaw) : null
+  const collection = parseOptionalFilter(url.searchParams.get('collection'), 'collection', 64)
+  const { limit, offset } = parseAdminPagination(url)
+
+  const where: string[] = []
+  const bindings: unknown[] = []
+  if (userId) {
+    where.push('user_id = ?')
+    bindings.push(userId)
+  }
+  if (appId) {
+    where.push('app_id = ?')
+    bindings.push(appId)
+  }
+  if (collection) {
+    where.push('collection = ?')
+    bindings.push(collection)
+  }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+
+  const totalRow = await env.DB.prepare(`SELECT COUNT(*) AS count FROM sync_changes ${whereSql}`)
+    .bind(...bindings)
+    .first<{ count: number }>()
+  const rowsRes = await env.DB.prepare(
+    `SELECT seq, user_id, app_id, collection, record_id, rev, op, payload, updated_at,
+            client_id, event_id
+     FROM sync_changes
+     ${whereSql}
+     ORDER BY seq DESC
+     LIMIT ? OFFSET ?`,
+  )
+    .bind(...bindings, limit, offset)
+    .all<AdminSyncChangeRow>()
+
+  const total = Number(totalRow?.count ?? 0)
+  const changes = (rowsRes.results ?? []).map(mapAdminChangeRow)
+  return jsonResponse({
+    ok: true,
+    changes,
+    total,
+    limit,
+    offset,
+    hasMore: offset + changes.length < total,
+  })
+}
+
 export async function handleSyncPush(
   request: Request,
   env: Env,

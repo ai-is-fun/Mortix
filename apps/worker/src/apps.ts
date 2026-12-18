@@ -50,30 +50,43 @@ function parseVisibility(raw: unknown, fallback: AppVisibility = 'protected'): A
   throw new HttpError(400, 'visibility 只能为 public、protected 或 private', 'invalid_visibility')
 }
 
+function normalizeTags(values: unknown[]): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const value of values) {
+    if (typeof value !== 'string') continue
+    const tag = value.trim()
+    if (!tag || seen.has(tag)) continue
+    seen.add(tag)
+    result.push(tag)
+    if (result.length >= 20) break
+  }
+  return result
+}
+
 function parseTags(raw: unknown): string[] {
   if (raw === undefined || raw === null || raw === '') return []
   if (Array.isArray(raw)) {
-    return raw
-      .filter((v): v is string => typeof v === 'string')
-      .map((v) => v.trim())
-      .filter(Boolean)
-      .slice(0, 20)
+    return normalizeTags(raw)
   }
   if (typeof raw !== 'string') return []
   const trimmed = raw.trim()
   if (!trimmed) return []
   if (trimmed.startsWith('[')) {
     const parsed = safeJsonParse<unknown>(trimmed, [])
-    if (Array.isArray(parsed)) return parseTags(parsed)
+    if (Array.isArray(parsed)) return normalizeTags(parsed)
   }
-  return Array.from(
-    new Set(
-      trimmed
-        .split(/[,，]/g)
-        .map((v) => v.trim())
-        .filter(Boolean),
-    ),
-  ).slice(0, 20)
+  return normalizeTags(trimmed.split(/[,，]/g))
+}
+
+function mergeTags(...sources: unknown[]): string[] {
+  const all: unknown[] = []
+  for (const source of sources) {
+    if (Array.isArray(source)) {
+      all.push(...source)
+    }
+  }
+  return normalizeTags(all)
 }
 
 function contentTypeForExt(ext: string): string {
@@ -415,17 +428,16 @@ export async function handleAdminUploadApp(request: Request, env: Env, actor: Au
     .first<{ id: string; visibility: AppVisibility; tags_json: string }>()
 
   const formVisibility = form.get('visibility')
-  const visibility = parseVisibility(
-    typeof formVisibility === 'string' ? formVisibility : undefined,
-    existingApp?.visibility ?? 'protected',
-  )
+  // 更新已有应用时沿用旧版本可见性，避免再次上传时误覆盖管理员已调整的可见性
+  const visibility = existingApp
+    ? existingApp.visibility
+    : parseVisibility(typeof formVisibility === 'string' ? formVisibility : undefined, 'protected')
+  const existingTags = existingApp ? parseTags(safeJsonParse<unknown>(existingApp.tags_json, [])) : []
   const formTags = form.get('tags')
-  const tags =
-    formTags !== null && formTags !== undefined
-      ? parseTags(formTags)
-      : existingApp
-        ? safeJsonParse<string[]>(existingApp.tags_json, [])
-        : []
+  const extraFormTags =
+    typeof formTags === 'string' && formTags.trim() ? parseTags(formTags) : []
+  // 自动读取应用包内清单的 tags，并与旧版本标签及上传时填写的补充标签合并
+  const tags = mergeTags(existingTags, manifest.tags ?? [], extraFormTags)
 
   const sha256 = await sha256HexFromBytes(zipBytes)
   const now = Date.now()
