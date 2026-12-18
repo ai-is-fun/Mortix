@@ -1,0 +1,731 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  deleteApp,
+  formatBytes,
+  formatTime,
+  listApps,
+  listUsers,
+  replaceAppGrants,
+  updateApp,
+  uploadApp,
+} from '../api.js'
+import type { AdminApp, AdminUser, AppVisibility } from '../types.js'
+
+const emit = defineEmits<{
+  (e: 'notify', message: string, variant?: 'info' | 'success' | 'warning' | 'error'): void
+  (e: 'changed'): void
+}>()
+
+const apps = ref<AdminApp[]>([])
+const users = ref<AdminUser[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+const deletingId = ref<string | null>(null)
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const selectedFile = ref<File | null>(null)
+const uploadVisibility = ref<AppVisibility>('public')
+const uploadTags = ref('')
+const uploading = ref(false)
+const uploadProgress = ref(0)
+const uploadError = ref<string | null>(null)
+const dragOver = ref(false)
+
+const grantsApp = ref<AdminApp | null>(null)
+const grantsSelection = ref<string[]>([])
+const savingGrants = ref(false)
+const grantsError = ref<string | null>(null)
+
+const visibilityOptions: { value: AppVisibility; label: string; hint: string }[] = [
+  { value: 'public', label: 'public · 公开', hint: '所有用户可见并可直接安装' },
+  { value: 'protected', label: 'protected · 授权可装', hint: '登录用户可见，授权后允许安装' },
+  { value: 'private', label: 'private · 私有', hint: '仅授权用户可见并可安装' },
+]
+
+const uploadVisibilityHint = computed(
+  () => visibilityOptions.find((opt) => opt.value === uploadVisibility.value)?.hint ?? '',
+)
+
+async function load() {
+  loading.value = true
+  error.value = null
+  try {
+    const [appList, userList] = await Promise.all([listApps(), listUsers()])
+    apps.value = appList
+    users.value = userList
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '加载应用列表失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function chooseFile() {
+  if (uploading.value) return
+  fileInput.value?.click()
+}
+
+function setFile(file: File | null) {
+  uploadError.value = null
+  if (!file) return
+  if (!file.name.toLowerCase().endsWith('.zip')) {
+    uploadError.value = '请选择 .zip 格式的 Mortix 应用包'
+    selectedFile.value = null
+    return
+  }
+  selectedFile.value = file
+}
+
+function handleFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  input.value = ''
+  setFile(file)
+}
+
+function handleDrop(event: DragEvent) {
+  dragOver.value = false
+  if (uploading.value) return
+  const file = event.dataTransfer?.files?.[0] ?? null
+  setFile(file)
+}
+
+async function handleUpload() {
+  if (uploading.value) return
+  uploadError.value = null
+  if (!selectedFile.value) {
+    uploadError.value = '请先选择应用 .zip 安装包'
+    return
+  }
+  uploading.value = true
+  uploadProgress.value = 0
+  try {
+    const app = await uploadApp(
+      selectedFile.value,
+      uploadVisibility.value,
+      uploadTags.value,
+      (percent) => {
+        uploadProgress.value = percent
+      },
+    )
+    selectedFile.value = null
+    uploadTags.value = ''
+    emit('notify', `已发布应用「${app.name}」v${app.version}`, 'success')
+    emit('changed')
+    await load()
+  } catch (err) {
+    uploadError.value = err instanceof Error ? err.message : '上传应用失败'
+  } finally {
+    uploading.value = false
+    uploadProgress.value = 0
+  }
+}
+
+async function handleVisibilityChange(app: AdminApp, event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value as AppVisibility
+  try {
+    const updated = await updateApp(app.id, { visibility: next })
+    const idx = apps.value.findIndex((item) => item.id === app.id)
+    if (idx >= 0) apps.value[idx] = { ...apps.value[idx]!, ...updated }
+    emit('notify', `「${app.name}」可见性已调整为 ${next}`, 'success')
+  } catch (err) {
+    select.value = app.visibility
+    emit('notify', err instanceof Error ? err.message : '更新可见性失败', 'error')
+  }
+}
+
+function openGrants(app: AdminApp) {
+  grantsApp.value = app
+  grantsSelection.value = [...app.grantedUserIds]
+  grantsError.value = null
+}
+
+function toggleGrantUser(userId: string) {
+  if (grantsSelection.value.includes(userId)) {
+    grantsSelection.value = grantsSelection.value.filter((id) => id !== userId)
+  } else {
+    grantsSelection.value = [...grantsSelection.value, userId]
+  }
+}
+
+async function handleSaveGrants() {
+  const target = grantsApp.value
+  if (!target || savingGrants.value) return
+  grantsError.value = null
+  savingGrants.value = true
+  try {
+    const grantedUserIds = await replaceAppGrants(target.id, grantsSelection.value)
+    const idx = apps.value.findIndex((item) => item.id === target.id)
+    if (idx >= 0) apps.value[idx] = { ...apps.value[idx]!, grantedUserIds }
+    grantsApp.value = null
+    emit('notify', `已更新「${target.name}」的授权用户`, 'success')
+    emit('changed')
+    await load()
+  } catch (err) {
+    grantsError.value = err instanceof Error ? err.message : '保存授权失败'
+  } finally {
+    savingGrants.value = false
+  }
+}
+
+async function handleDelete(app: AdminApp) {
+  if (deletingId.value) return
+  const confirmed =
+    typeof window !== 'undefined'
+      ? window.confirm(
+          `确定删除应用「${app.name}」(v${app.version}) 吗？应用包与相关授权会一并删除，已安装用户的本地数据不受影响。`,
+        )
+      : true
+  if (!confirmed) return
+  deletingId.value = app.id
+  try {
+    await deleteApp(app.id)
+    emit('notify', `已删除应用「${app.name}」`, 'success')
+    emit('changed')
+    await load()
+  } catch (err) {
+    emit('notify', err instanceof Error ? err.message : '删除应用失败', 'error')
+  } finally {
+    deletingId.value = null
+  }
+}
+
+function visibilityLabel(visibility: AppVisibility): string {
+  if (visibility === 'public') return '公开'
+  if (visibility === 'protected') return '授权可装'
+  return '私有授权'
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <section class="panel-section">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">应用管理</h1>
+        <p class="page-subtitle">
+          上传 Mortix 子应用 .zip 安装包并管理可见性。应用仅保留最新版本，重复上传同 id 应用会更新版本并覆盖旧包。
+        </p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-sm" type="button" :disabled="loading" @click="load">
+          {{ loading ? '刷新中...' : '刷新' }}
+        </button>
+      </div>
+    </div>
+
+    <p v-if="error" class="error-banner">{{ error }}</p>
+
+    <div class="surface-card upload-card">
+      <div class="upload-head">
+        <div>
+          <h2 class="card-title">上传新应用 / 更新版本</h2>
+          <p class="card-sub">
+            应用包内需包含 <code>mortix-manifest.json</code>（位于包根目录或单层子目录），服务端会校验清单与资源完整性。
+          </p>
+        </div>
+      </div>
+
+      <div
+        class="dropzone"
+        :class="{ active: dragOver, disabled: uploading }"
+        @dragover.prevent="dragOver = true"
+        @dragleave.prevent="dragOver = false"
+        @drop.prevent="handleDrop"
+      >
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          @change="handleFileChange"
+        />
+        <div class="dropzone-info">
+          <strong v-if="selectedFile">{{ selectedFile.name }}</strong>
+          <strong v-else>拖拽应用 .zip 到此处，或点击选择文件</strong>
+          <span class="muted">
+            {{ selectedFile ? formatBytes(selectedFile.size) : '最大支持 50 MB 的 Mortix 应用包' }}
+          </span>
+        </div>
+        <button class="btn btn-sm" type="button" :disabled="uploading" @click="chooseFile">
+          {{ selectedFile ? '重新选择' : '选择 .zip' }}
+        </button>
+      </div>
+
+      <div class="upload-options">
+        <label class="field">
+          <span class="field-label">初始可见性</span>
+          <select v-model="uploadVisibility" class="select" :disabled="uploading">
+            <option v-for="opt in visibilityOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+          <span class="field-hint">{{ uploadVisibilityHint }}</span>
+        </label>
+        <label class="field">
+          <span class="field-label">标签（可选）</span>
+          <input
+            v-model="uploadTags"
+            class="input"
+            type="text"
+            placeholder="用逗号分隔，例如：效率, 笔记"
+            :disabled="uploading"
+          />
+          <span class="field-hint">仅用于壳内应用中心展示与分类。</span>
+        </label>
+      </div>
+
+      <div v-if="uploading" class="progress-box">
+        <div class="progress-meta">
+          <span>正在上传应用包并校验...</span>
+          <span>{{ uploadProgress }}%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" :style="{ width: `${uploadProgress}%` }" />
+        </div>
+      </div>
+
+      <p v-if="uploadError" class="error-banner">{{ uploadError }}</p>
+
+      <div class="upload-foot">
+        <button
+          id="btn-upload-app"
+          class="btn btn-primary"
+          type="button"
+          :disabled="uploading || !selectedFile"
+          @click="handleUpload"
+        >
+          {{ uploading ? '上传中...' : '上传并发布' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="app-list-head">
+      <h2 class="card-title">已上架应用（{{ apps.length }}）</h2>
+    </div>
+
+    <div v-if="loading && apps.length === 0" class="muted">正在加载应用列表...</div>
+    <div v-else-if="apps.length === 0" class="surface-card empty-card">
+      还没有上架任何应用。上传第一个 Mortix 应用 .zip 安装包后，普通用户即可在 Mortix 壳中看到它。
+    </div>
+
+    <div v-else class="app-grid">
+      <article
+        v-for="app in apps"
+        :key="app.id"
+        class="surface-card app-card"
+        :data-admin-app-id="app.id"
+      >
+        <div class="app-top">
+          <div class="app-icon" :style="app.themeColor ? { background: app.themeColor } : undefined">
+            <img v-if="app.iconUrl" :src="app.iconUrl" :alt="app.name" />
+            <span v-else>{{ (app.shortName || app.name).slice(0, 1) }}</span>
+          </div>
+          <div class="app-info">
+            <div class="app-title-row">
+              <h3>{{ app.name }}</h3>
+              <span class="badge">v{{ app.version }}</span>
+              <span class="badge" :class="`badge-${app.visibility}`">
+                {{ visibilityLabel(app.visibility) }}
+              </span>
+            </div>
+            <p class="app-desc">{{ app.description || '暂无描述' }}</p>
+            <div class="app-meta muted">
+              <span><code>{{ app.id }}</code></span>
+              <span>{{ formatBytes(app.packageSize) }}</span>
+              <span>更新于 {{ formatTime(app.updatedAt) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="app-tags" v-if="app.tags.length">
+          <span v-for="tag in app.tags" :key="tag" class="tag">{{ tag }}</span>
+        </div>
+
+        <div class="app-controls">
+          <label class="inline-control">
+            <span class="field-label">可见性</span>
+            <select
+              class="select select-sm"
+              :value="app.visibility"
+              @change="handleVisibilityChange(app, $event)"
+            >
+              <option value="public">public · 公开</option>
+              <option value="protected">protected · 授权可装</option>
+              <option value="private">private · 私有</option>
+            </select>
+          </label>
+
+          <div class="app-actions">
+            <button class="btn btn-sm" type="button" @click="openGrants(app)">
+              授权用户（{{ app.grantedUserIds.length }}）
+            </button>
+            <button
+              class="btn btn-sm btn-danger"
+              type="button"
+              :disabled="deletingId === app.id"
+              @click="handleDelete(app)"
+            >
+              {{ deletingId === app.id ? '删除中...' : '删除' }}
+            </button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <Teleport to="body">
+      <div v-if="grantsApp" class="modal-overlay" @click.self="!savingGrants && (grantsApp = null)">
+        <div class="modal-card modal-wide">
+          <div class="modal-head">
+            <div>
+              <h2 class="modal-title">授权用户：{{ grantsApp.name }}</h2>
+              <p class="modal-sub">
+                当前可见性：{{ visibilityLabel(grantsApp.visibility) }}。protected / private 应用需授权后才能被对应用户访问。
+              </p>
+            </div>
+            <button class="btn btn-sm btn-ghost" type="button" @click="grantsApp = null">✕</button>
+          </div>
+          <div class="modal-body">
+            <p v-if="users.length === 0" class="muted">暂无普通用户可授权。</p>
+            <div v-else class="grant-list">
+              <label
+                v-for="user in users"
+                :key="user.id"
+                class="grant-item"
+                :class="{ selected: grantsSelection.includes(user.id) }"
+              >
+                <input
+                  type="checkbox"
+                  :checked="grantsSelection.includes(user.id)"
+                  @change="toggleGrantUser(user.id)"
+                />
+                <div class="grant-info">
+                  <div class="grant-title-row">
+                    <strong>{{ user.username }}</strong>
+                    <span class="muted">{{ user.displayName || '未设置显示名称' }}</span>
+                    <span class="badge" :class="user.role === 'admin' ? 'badge-admin' : ''">
+                      {{ user.role === 'admin' ? '管理员' : '普通用户' }}
+                    </span>
+                  </div>
+                </div>
+              </label>
+            </div>
+            <p class="field-hint">
+              管理员始终可以查看并安装全部应用；此处授权主要用于普通用户。
+            </p>
+            <p v-if="grantsError" class="error-banner">{{ grantsError }}</p>
+            <div class="modal-foot">
+              <button class="btn" type="button" :disabled="savingGrants" @click="grantsApp = null">取消</button>
+              <button class="btn btn-primary" type="button" :disabled="savingGrants" @click="handleSaveGrants">
+                {{ savingGrants ? '保存中...' : '保存授权' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </section>
+</template>
+
+<style scoped>
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  margin: 0 0 5px;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.upload-card {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.card-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropzone.disabled {
+  opacity: 0.65;
+}
+
+.dropzone-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dropzone-info strong {
+  overflow-wrap: anywhere;
+}
+
+.dropzone-info .muted {
+  font-size: 12px;
+}
+
+.upload-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 140ms ease;
+}
+
+.upload-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.app-list-head {
+  margin-top: 4px;
+}
+
+.empty-card {
+  padding: 28px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+
+.app-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.app-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  background: #18181b;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 18px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.app-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.app-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.app-title-row h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.app-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.app-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.app-tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.app-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.inline-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.grant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 400px;
+  overflow: auto;
+}
+
+.grant-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.grant-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.grant-item input {
+  margin-top: 3px;
+}
+
+.grant-info {
+  min-width: 0;
+}
+
+.grant-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .upload-options {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

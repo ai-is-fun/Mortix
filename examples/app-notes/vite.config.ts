@@ -33,7 +33,7 @@ export default defineConfig({
           purpose: 'any',
         },
       ],
-      permissions: ['storage', 'notify'],
+      permissions: ['storage', 'notify', 'sync'],
     }),
   ],
 })

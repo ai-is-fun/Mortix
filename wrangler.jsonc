@@ -1,9 +1,42 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mortix",
+  "main": "apps/worker/src/index.ts",
   "compatibility_date": "2026-12-16",
   "assets": {
     "directory": "./apps/shell/dist",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
+  },
+  // 保留 Cloudflare Dashboard 中配置的变量与 Secret，避免 Git 自动部署时被删除或覆盖
+  "keep_vars": true,
+  // Cloudflare Workers 自动资源创建（参考 cika）：
+  // 省略 database_id 时，首次 wrangler deploy 会自动创建并绑定名为 mortix-db 的 D1；
+  // 表结构由 Worker 首次处理 /api/* 请求时自动创建（见 apps/worker/src/db.ts）。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mortix-db",
+      "migrations_dir": "apps/worker/migrations"
+    }
+  ],
+  // R2 桶不存在时，wrangler deploy 也会按 bucket_name 自动创建并绑定；
+  // 前提是该 Cloudflare 账号已开通 R2（免费额度内不收费）。
+  "r2_buckets": [
+    {
+      "binding": "APP_BUCKET",
+      "bucket_name": "mortix-app-packages"
+    }
+  ],
+  // 非敏感默认配置；ADMIN_PASSWORD 请在 Cloudflare Dashboard / wrangler secret 中配置
+  "vars": {
+    "ADMIN_USERNAME": "admin",
+    "ALLOW_REGISTRATION": "true",
+    "SESSION_TTL_DAYS": "30"
+  },
+  "observability": {
+    "enabled": true
   }
 }

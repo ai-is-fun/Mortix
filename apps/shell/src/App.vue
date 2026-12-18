@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import type { InstalledAppRecord, MortixAppManifest, ThemeMode } from '@mortix/sdk'
+import type { InstalledAppRecord, MortixAccount, MortixAppManifest, ThemeMode } from '@mortix/sdk'
+import {
+  currentUser,
+  logoutAccount,
+  refreshAuth,
+} from './core/api.js'
 import {
   ensureDefaultRegistry,
   listInstalledApps,
@@ -15,11 +20,13 @@ import {
   type InstallProgress,
 } from './core/installer.js'
 import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
+import { flushAllAppOutbox } from './core/sync.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
 import type { PreparedZipPackage } from './core/zip.js'
 import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
+import AuthModal from './components/AuthModal.vue'
 import InstallGuideModal from './components/InstallGuideModal.vue'
 import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
 import StoreView from './components/StoreView.vue'
@@ -47,6 +54,7 @@ const checkingAppId = ref<string | null>(null)
 const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
+const showAuthModal = ref(false)
 
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
@@ -191,6 +199,22 @@ function handleChangeTheme(mode: ThemeMode) {
   void setThemeMode(mode)
 }
 
+async function handleAuthenticated(user: MortixAccount) {
+  showAuthModal.value = false
+  pushToast(`已登录：${user.displayName || user.username}，数据同步已开启`, 'success')
+  await flushAllAppOutbox(installedApps.value.map((app) => app.id))
+}
+
+async function handleLogout() {
+  await logoutAccount()
+  pushToast('已退出登录，本地离线使用不受影响', 'info')
+}
+
+function handleResumeSync() {
+  if (!currentUser.value || installedApps.value.length === 0) return
+  void flushAllAppOutbox(installedApps.value.map((app) => app.id))
+}
+
 onMounted(async () => {
   await initTheme((theme) => hostBridge.notifyThemeChange(theme))
   await initPwa()
@@ -202,6 +226,15 @@ onMounted(async () => {
       err instanceof Error ? err.message : '初始化本地存储失败',
       'warning',
     )
+  }
+  void refreshAuth().then((user) => {
+    if (user) {
+      void flushAllAppOutbox(installedApps.value.map((app) => app.id))
+    }
+  })
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleResumeSync)
+    window.addEventListener('focus', handleResumeSync)
   }
 
   const requestedAppId = new URLSearchParams(window.location.search).get('app')
@@ -217,6 +250,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   hostBridge.destroy()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('online', handleResumeSync)
+    window.removeEventListener('focus', handleResumeSync)
+  }
 })
 </script>
 
@@ -237,7 +274,10 @@ onBeforeUnmount(() => {
       v-model:active-tab="activeTab"
       :installed-count="installedApps.length"
       :theme-mode="themeMode"
+      :user="currentUser"
       @change-theme="handleChangeTheme"
+      @login="showAuthModal = true"
+      @logout="handleLogout"
     />
 
     <main class="shell-main">
@@ -284,6 +324,12 @@ onBeforeUnmount(() => {
   </div>
 
   <Teleport to="body">
+    <AuthModal
+      v-if="showAuthModal"
+      @close="showAuthModal = false"
+      @authenticated="handleAuthenticated"
+    />
+
     <InstallGuideModal
       v-if="installGuideApp"
       :app="installGuideApp"

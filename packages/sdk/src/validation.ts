@@ -8,7 +8,7 @@ import type {
 } from './types.js'
 
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/
-const ALLOWED_PERMISSIONS = new Set<MortixPermission>(['storage', 'notify'])
+const ALLOWED_PERMISSIONS = new Set<MortixPermission>(['storage', 'notify', 'sync'])
 
 export function isValidAppId(id: string): boolean {
   return typeof id === 'string' && APP_ID_RE.test(id)

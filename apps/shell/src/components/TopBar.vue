@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ThemeMode } from '@mortix/sdk'
+import type { MortixAccount, ThemeMode } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
 import {
   canInstallShell,
@@ -17,12 +17,17 @@ defineProps<{
   activeTab: ShellTab
   installedCount: number
   themeMode: ThemeMode
+  user: MortixAccount | null
 }>()
 
 const emit = defineEmits<{
   (e: 'update:activeTab', tab: ShellTab): void
   (e: 'changeTheme', mode: ThemeMode): void
+  (e: 'login'): void
+  (e: 'logout'): void
 }>()
+
+const adminUrl = withBase('admin/')
 
 const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: '跟随系统' },
@@ -112,6 +117,39 @@ function cycleTheme(current: ThemeMode) {
       </nav>
 
       <div class="topbar-actions">
+        <template v-if="user">
+          <span class="account-pill" :title="`已登录：${user.username}，数据同步已开启`">
+            <span class="account-dot" />
+            <span class="account-name">{{ user.displayName || user.username }}</span>
+          </span>
+          <a
+            v-if="user.role === 'admin'"
+            id="link-admin-center"
+            class="btn btn-sm"
+            :href="adminUrl"
+            target="_blank"
+            rel="noopener"
+          >
+            管理中心
+          </a>
+          <button
+            id="btn-logout"
+            type="button"
+            class="btn btn-sm btn-ghost"
+            @click="emit('logout')"
+          >
+            退出
+          </button>
+        </template>
+        <button
+          v-else
+          id="btn-login"
+          type="button"
+          class="btn btn-sm btn-primary"
+          @click="emit('login')"
+        >
+          登录 / 同步
+        </button>
         <button
           v-if="canInstallShell"
           id="btn-install-shell"
@@ -275,6 +313,39 @@ function cycleTheme(current: ThemeMode) {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.account-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 180px;
+}
+
+.account-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.btn {
+  text-decoration: none;
 }
 
 @media (max-width: 680px) {

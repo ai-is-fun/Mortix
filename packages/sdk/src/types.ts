@@ -1,4 +1,4 @@
-export type MortixPermission = 'storage' | 'notify'
+export type MortixPermission = 'storage' | 'notify' | 'sync'
 
 export interface MortixAppIcon {
   src: string
@@ -74,6 +74,17 @@ export type RpcMethod =
   | 'notify'
   | 'theme.get'
   | 'app.getInfo'
+  | 'sync.status'
+  | 'sync.upsert'
+  | 'sync.delete'
+  | 'sync.flush'
+  | 'sync.pull'
+  | 'sync.getCursor'
+  | 'sync.setCursor'
+  | 'sync.getPendingCount'
+  | 'sync.getConflicts'
+  | 'sync.resolveConflict'
+  | 'sync.clear'
 
 export interface RpcRequest {
   channel: string
@@ -116,10 +127,202 @@ export interface MortixAppStorage {
   clear(): Promise<void>
 }
 
+// ---------------------------------------------------------------------------
+// Sync types
+// ---------------------------------------------------------------------------
+
+export interface MortixAccount {
+  id: string
+  username: string
+  displayName: string | null
+  role: 'admin' | 'user'
+  status?: 'active' | 'disabled'
+  createdAt?: number
+  lastLoginAt?: number | null
+}
+
+export interface MortixAuthMeResponse {
+  ok: boolean
+  authenticated: boolean
+  user: MortixAccount | null
+}
+
+export type MortixSyncOp = 'upsert' | 'delete'
+export type MortixSyncStrategy = 'conflict-copy' | 'lww'
+
+export interface MortixSyncChangeEnvelope {
+  seq: number
+  collection: string
+  recordId: string
+  rev: number
+  op: MortixSyncOp
+  payload: unknown
+  updatedAt: number
+  clientId: string
+  eventId: string
+}
+
+export interface MortixSyncPushChange {
+  eventId: string
+  collection: string
+  recordId: string
+  baseRev: number
+  rev: number
+  op: MortixSyncOp
+  payload?: unknown
+  updatedAt: number
+}
+
+export interface MortixSyncServerRecord {
+  collection: string
+  recordId: string
+  rev: number
+  deleted: boolean
+  payload: unknown
+  updatedAt: number
+  clientId: string | null
+}
+
+export interface MortixSyncConflict {
+  eventId: string
+  collection: string
+  recordId: string
+  baseRev: number
+  rev: number
+  serverSeq: number
+  serverRecord: MortixSyncServerRecord
+}
+
+export interface MortixSyncAcceptedChange {
+  eventId: string
+  collection: string
+  recordId: string
+  op: MortixSyncOp
+  rev: number
+  seq: number
+  duplicate?: boolean
+}
+
+export interface MortixSyncPushResponse {
+  ok: boolean
+  appId: string
+  acceptedEventIds: string[]
+  accepted: MortixSyncAcceptedChange[]
+  conflicts: MortixSyncConflict[]
+  serverSeq: number
+  serverTime?: number
+}
+
+export interface MortixSyncPullResponse {
+  ok: boolean
+  appId: string
+  changes: MortixSyncChangeEnvelope[]
+  nextSeq: number
+  hasMore: boolean
+  serverTime?: number
+}
+
+export interface MortixSyncStatus {
+  appId: string
+  loggedIn: boolean
+  user: MortixAccount | null
+}
+
+export interface MortixSyncPullOptions {
+  sinceSeq?: number
+  limit?: number
+  collection?: string
+  advanceCursor?: boolean
+}
+
+export interface MortixSyncPullResult {
+  appId: string
+  loggedIn: boolean
+  skipped?: boolean
+  changes: MortixSyncChangeEnvelope[]
+  nextSeq: number
+  hasMore: boolean
+  cursor: number
+}
+
+export interface MortixSyncWriteOptions {
+  baseRev?: number
+  rev?: number
+  strategy?: MortixSyncStrategy
+}
+
+export interface MortixSyncWriteResult {
+  queued: boolean
+  pendingCount: number
+  collection: string
+  recordId: string
+  op: MortixSyncOp
+  baseRev: number
+  rev: number
+  eventId: string
+}
+
+export interface MortixSyncFlushResult {
+  appId: string
+  ok: boolean
+  loggedIn: boolean
+  skipped?: boolean
+  error?: string
+  acceptedEventIds: string[]
+  accepted: MortixSyncAcceptedChange[]
+  conflicts: MortixSyncConflict[]
+  serverSeq: number
+  remaining: number
+}
+
+export interface MortixSyncConflictRecord {
+  id: string
+  appId: string
+  collection: string
+  recordId: string
+  ownerUserId: string | null
+  strategy: MortixSyncStrategy
+  local: {
+    op: MortixSyncOp
+    payload: unknown
+    updatedAt: number
+    baseRev: number
+    rev: number
+    eventId: string
+  }
+  server: MortixSyncServerRecord
+  serverSeq: number
+  createdAt: number
+}
+
+export interface MortixAppSync {
+  status(): Promise<MortixSyncStatus>
+  upsert(
+    collection: string,
+    recordId: string,
+    payload: unknown,
+    options?: MortixSyncWriteOptions,
+  ): Promise<MortixSyncWriteResult>
+  delete(
+    collection: string,
+    recordId: string,
+    options?: MortixSyncWriteOptions,
+  ): Promise<MortixSyncWriteResult>
+  flush(): Promise<MortixSyncFlushResult>
+  pull(options?: MortixSyncPullOptions): Promise<MortixSyncPullResult>
+  getCursor(): Promise<number>
+  setCursor(seq: number): Promise<void>
+  getPendingCount(): Promise<number>
+  getConflicts(): Promise<MortixSyncConflictRecord[]>
+  resolveConflict(id: string, resolution: 'keep-local' | 'keep-server'): Promise<void>
+  clear(): Promise<void>
+}
+
 export interface MortixAppClient {
   readonly appId: string
   readonly mode: 'embedded' | 'standalone'
   readonly storage: MortixAppStorage
+  readonly sync: MortixAppSync
   notify(message: string, variant?: ToastVariant): Promise<void>
   getInfo(): Promise<MortixAppInfo>
   theme: {

@@ -1,4 +1,5 @@
 import {
+  clearMortixSyncAppData,
   guessMimeType,
   idbClearApp,
   isZipUrl,
@@ -691,6 +692,7 @@ export async function uninstallApp(
   await deleteInstalledApp(appId)
   if (options.clearData) {
     await idbClearApp(appId)
+    await clearMortixSyncAppData(appId).catch(() => undefined)
   }
 }
 
