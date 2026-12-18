@@ -106,13 +106,6 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           return
         }
 
-        if (pathname === '/shell' || pathname.startsWith('/shell/')) {
-          res.statusCode = 302
-          res.setHeader('Location', `/my/${qs}`)
-          res.end()
-          return
-        }
-
         if (pathname === '/p' || pathname === '/p/') {
           res.statusCode = 302
           res.setHeader('Location', `/my/${qs}`)
@@ -154,13 +147,6 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         const rawUrl = req.url ?? '/'
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
-
-        if (pathname === '/shell' || pathname.startsWith('/shell/')) {
-          res.statusCode = 302
-          res.setHeader('Location', `/my/${qs}`)
-          res.end()
-          return
-        }
 
         if (pathname === '/my' || pathname === '/admin') {
           res.statusCode = 302

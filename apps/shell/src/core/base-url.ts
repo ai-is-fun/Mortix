@@ -3,7 +3,7 @@ import { MORTIX_APP_ROUTE_PREFIX } from '@mortix/sdk'
 export function getMortixBasePath(pathname?: string): string {
   const raw =
     pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
-  const stripped = raw.replace(/(?:\/(?:shell|my|admin)(?:\/index\.html|\/)?|\/index\.html)$/, '')
+  const stripped = raw.replace(/(?:\/(?:my|admin)(?:\/index\.html|\/)?|\/index\.html)$/, '')
   if (!stripped || stripped === '/') return '/'
   const withLeading = stripped.startsWith('/') ? stripped : `/${stripped}`
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`

@@ -42,18 +42,14 @@ const filteredApps = computed(() => {
           所有已安装应用均已本地离线缓存，可在容器内直接运行或单独安装到电脑与手机桌面。
         </p>
       </div>
-      <div class="header-tools">
+      <div v-if="apps.length >= 2" class="header-tools">
         <input
-          v-if="apps.length >= 2"
           id="input-search-installed"
           v-model="query"
           type="search"
           class="input search-input"
           placeholder="搜索已安装应用..."
         />
-        <button id="btn-go-store" type="button" class="btn btn-primary" @click="emit('goStore')">
-          + 安装远程应用
-        </button>
       </div>
     </div>
 

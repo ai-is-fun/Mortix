@@ -240,11 +240,7 @@ async function cacheShellPage(cache: Cache, relPath: string, response: Response)
   await cache.put(scopeResolve(relPath), clean)
 }
 
-async function handleShellRequest(request: Request, url: URL, relPath: string): Promise<Response> {
-  if (relPath === 'shell' || relPath === 'shell/') {
-    return Response.redirect(new URL(`${SCOPE_PATH}my/${url.search}`, url.origin).toString(), 302)
-  }
-
+async function handleShellRequest(request: Request, relPath: string): Promise<Response> {
   // Dev mode: network-first with fallback
   if (PRECACHE_RELS.length === 0) {
     try {
@@ -341,5 +337,5 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
     return
   }
 
-  event.respondWith(handleShellRequest(request, url, relPath))
+  event.respondWith(handleShellRequest(request, relPath))
 })

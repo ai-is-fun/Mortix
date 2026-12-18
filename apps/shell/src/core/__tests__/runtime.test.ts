@@ -32,14 +32,14 @@ describe('runtime capability detection', () => {
       hostname: 'example.com',
       port: '',
       origin: 'http://example.com',
-      pathname: '/shell/',
+      pathname: '/my/',
       search: '?tab=store',
       hash: '',
     })
 
     expect(cap.ok).toBe(false)
     expect(cap.issueCode).toBe('insecure-context')
-    expect(cap.httpsUpgradeUrl).toBe('https://example.com/shell/?tab=store')
+    expect(cap.httpsUpgradeUrl).toBe('https://example.com/my/?tab=store')
     expect(cap.message).toContain('HTTPS')
   })
 
@@ -52,7 +52,7 @@ describe('runtime capability detection', () => {
       hostname: '192.168.1.10',
       port: '4173',
       origin: 'http://192.168.1.10:4173',
-      pathname: '/shell/',
+      pathname: '/my/',
       search: '',
       hash: '',
     })
@@ -71,7 +71,7 @@ describe('runtime capability detection', () => {
       hostname: 'example.com',
       port: '',
       origin: 'https://example.com',
-      pathname: '/shell/',
+      pathname: '/my/',
     })
 
     expect(cap.ok).toBe(false)
@@ -148,7 +148,7 @@ describe('installOrUpdateApp runtime guard', () => {
         hostname: 'example.com',
         port: '',
         origin: 'http://example.com',
-        pathname: '/shell/',
+        pathname: '/my/',
         search: '',
         hash: '',
       },

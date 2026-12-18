@@ -16,7 +16,7 @@ function normalizeRelativePath(pathname: string): string {
 
 export function resolveRoute(pathname: string, homeMode: HomeMode = HOME_MODE): MortixRoute {
   const rel = normalizeRelativePath(pathname)
-  if (rel === 'my' || rel === 'shell') return 'my'
+  if (rel === 'my') return 'my'
   if (rel === 'admin') return 'admin'
   if (rel === '' || rel === 'index.html') {
     return homeMode === 'my' ? 'my' : 'home'
@@ -40,7 +40,7 @@ export function initRouter(): void {
   if (typeof window === 'undefined') return
   const base = getMortixBasePath()
   const rel = window.location.pathname.slice(base.length).replace(/\/+$/, '')
-  if (rel === 'shell' || rel === 'p') {
+  if (rel === 'p') {
     window.history.replaceState(
       {},
       '',

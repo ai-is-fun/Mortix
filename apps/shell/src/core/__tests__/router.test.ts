@@ -9,8 +9,7 @@ describe('SPA router resolution', () => {
     expect(resolveRoute('/admin/', 'intro')).toBe('admin')
   })
 
-  it('maps legacy /shell/ to my and keeps subpath deployments working', () => {
-    expect(resolveRoute('/shell/', 'intro')).toBe('my')
+  it('keeps subpath deployments working', () => {
     expect(resolveRoute('/proxy/4173/', 'intro')).toBe('home')
     expect(resolveRoute('/proxy/4173/', 'my')).toBe('my')
     expect(resolveRoute('/proxy/4173/my/', 'intro')).toBe('my')

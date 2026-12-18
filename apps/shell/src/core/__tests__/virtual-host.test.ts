@@ -39,9 +39,6 @@ describe('SW virtual-host helpers', () => {
   it('computes dynamic Mortix base path for root and subpath deployments', () => {
     expect(getMortixBasePath('/')).toBe('/')
     expect(getMortixBasePath('/index.html')).toBe('/')
-    expect(getMortixBasePath('/shell')).toBe('/')
-    expect(getMortixBasePath('/shell/')).toBe('/')
-    expect(getMortixBasePath('/shell/index.html')).toBe('/')
     expect(getMortixBasePath('/my')).toBe('/')
     expect(getMortixBasePath('/my/')).toBe('/')
     expect(getMortixBasePath('/my/index.html')).toBe('/')
@@ -49,8 +46,6 @@ describe('SW virtual-host helpers', () => {
     expect(getMortixBasePath('/admin/')).toBe('/')
     expect(getMortixBasePath('/admin/index.html')).toBe('/')
     expect(getMortixBasePath('/proxy/4173/')).toBe('/proxy/4173/')
-    expect(getMortixBasePath('/proxy/4173/shell/')).toBe('/proxy/4173/')
-    expect(getMortixBasePath('/proxy/4173/shell/index.html')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/my/')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/admin/')).toBe('/proxy/4173/')
   })
@@ -76,7 +71,7 @@ describe('SW virtual-host helpers', () => {
       hasTrailingSlash: true,
       relPath: 'assets/main.js',
     })
-    expect(parseAppRoute('/shell/')).toBeNull()
+    expect(parseAppRoute('/my/')).toBeNull()
   })
 
   it('builds isolated web app manifest with disjoint /p/<id>/ scope and fallback 512 PNG', () => {

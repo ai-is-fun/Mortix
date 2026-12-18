@@ -180,7 +180,6 @@ pnpm dev:worker                                  # 启动 Worker（默认 http:/
 - Mortix 首页（项目介绍）：`http://127.0.0.1:8787/`
 - Mortix 应用工作区：`http://127.0.0.1:8787/my/`
 - 管理中心（同一 SPA 路由）：`http://127.0.0.1:8787/admin/`
-- 旧路径 `/shell/` 会 302 重定向到 `/my/`
 - 本地首次访问 `/api/*` 时，Worker 会自动在本地 D1 中建表（无需手动执行 `db:migrate:local`）
 - 配置 `.dev.vars` 后管理员为 `admin` / `mortix-admin`；不配置时首个注册账号会自动成为管理员
 - 本地开发也可用 `pnpm db:migrate:local` 手动执行迁移文件，效果等价

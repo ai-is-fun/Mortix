@@ -186,11 +186,6 @@ async function handleStatic(request: Request, env: Env, url: URL): Promise<Respo
   if (!env.ASSETS) {
     return new Response('Mortix Worker: 未绑定静态资源 ASSETS', { status: 404 })
   }
-  if (url.pathname === '/shell' || url.pathname.startsWith('/shell/')) {
-    const target = new URL('/my/', url.origin)
-    target.search = url.search
-    return Response.redirect(target.toString(), 302)
-  }
   if (url.pathname === '/p' || url.pathname === '/p/') {
     const target = new URL('/my/', url.origin)
     target.search = url.search
