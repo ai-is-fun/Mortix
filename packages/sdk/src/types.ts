@@ -24,7 +24,7 @@ export interface MortixAppManifest {
   permissions?: MortixPermission[]
 }
 
-export type InstallSourceType = 'manifest' | 'zip' | 'local-zip'
+export type InstallSourceType = 'manifest' | 'zip' | 'local-zip' | 'iframe'
 
 export interface InstalledAppRecord {
   id: string

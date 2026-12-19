@@ -6,7 +6,8 @@ Mortix 允许用户直接通过 **远程 URL**（应用目录、`mortix-manifest
 
 - **轻量离线宿主壳（Shell PWA）**：壳本身支持离线启动与桌面安装。根路径 `/` 默认展示 Mortix 项目介绍页，应用工作区位于 `/my/`。
 - **远程 / ZIP 本地化安装**：自动拉取 `mortix-manifest.json`（或解压远程/本地 `.zip` 安装包）及其声明的全部静态资源，离线后彻底脱离原远程服务器运行。
-- **子应用独立桌面安装（PC / 手机）**：每个已安装应用拥有互不冲突的独立入口（`/p/<appId>/`）与动态合成的 `manifest.webmanifest`，可单独添加到电脑桌面或手机主屏幕。
+- **在线网址子应用（iframe）**：在「发现与安装 → 添加网址应用」中可直接输入一个现成应用网址作为子应用，在容器内通过 `iframe` 嵌入运行。此类应用需要联网访问，不缓存离线资源，也不提供安装到桌面 / 独立 PWA 入口；若目标网站禁止 iframe 嵌入，可使用「新窗口打开」。
+- **子应用独立桌面安装（PC / 手机）**：每个已安装的离线应用拥有互不冲突的独立入口（`/p/<appId>/`）与动态合成的 `manifest.webmanifest`，可单独添加到电脑桌面或手机主屏幕。
 - **容器内 / 独立运行共享数据**：无论在 Mortix 容器内 `<iframe>` 中运行，还是从桌面独立图标启动，应用通过 `@mortix/sdk` 读写同一份按 `appId` 隔离的本地 IndexedDB 数据。
 - **彻底卸载**：一键清空该应用的 Cache Storage 静态包缓存，并可选择同步清理其本地 IndexedDB 业务数据；桌面残留的旧快捷方式打开时会显示友好的已卸载提示页。
 
@@ -66,7 +67,7 @@ flowchart TB
 
 ### 为什么采用「本地化缓存 + 同源子路径 Service Worker 虚拟托管」？
 
-1. **解决跨域 `iframe` 无法离线与无法卸载清理的问题**：如果只是直接用 `<iframe>` 嵌套外部网址，宿主既不能缓存对方资源，也无法控制其离线安装与卸载后的本地数据清理。Mortix 在安装时把远程静态包一次性拉入 `mortix-app-<appId>`，运行与远程源完全解耦。
+1. **解决跨域 `iframe` 无法离线与无法卸载清理的问题**：如果只是直接用 `<iframe>` 嵌套外部网址，宿主既不能缓存对方资源，也无法控制其离线安装与卸载后的本地数据清理。Mortix 在安装时把远程静态包一次性拉入 `mortix-app-<appId>`，运行与远程源完全解耦。对于无需离线、只想快速聚合的现成网站，Mortix 也保留「在线网址应用」模式（`sourceType: 'iframe'`），仅记录入口并在容器内直接 iframe 加载，不写入离线缓存、不提供桌面安装。
 2. **宿主与子应用互不抢占 PWA 安装名额**：浏览器按 Manifest 的 `id` / `scope` 区分不同应用。Mortix 壳使用 `/my/` 作为启动入口（`id` 为 `./my/`），每个子应用使用 `/p/<appId>/`，彼此严格互斥不重叠。
 3. **同源沙箱与数据一致**：容器内 `<iframe>` 携带 `sandbox="allow-scripts allow-same-origin ..."`（必须保留 `allow-same-origin` 才能受根 Service Worker 拦截），并通过严格的 `origin` + `event.source` 校验绑定 `activeAppId`；独立打开 `/p/<appId>/` 时，`@mortix/sdk` 自动切换为直连 `mortix-app-data`，两套入口读写完全一致的本地数据。
 
@@ -239,7 +240,7 @@ pnpm preview:all
 - 打开 `http://localhost:4173/`（默认展示 Mortix 介绍页，点击「打开 Mortix」进入 `/my/`；若使用 `VITE_HOME_MODE=my` 构建则首页直接是应用工作区）。
 - 前往 **发现与安装**：
   - **Mortix 应用中心** 中内置展示「轻笔记」与「番茄专注」两个示例应用，可直接点击安装（安装包来自同源静态目录 `/store/`，联网刷新后即可离线使用）；
-  - 点击页面右上角「从 URL / ZIP 安装」按钮，在弹窗中输入 `http://localhost:4174/apps/quick-notes/` 或 `http://localhost:4174/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可导入本地 `.zip` 安装包；
+  - 点击页面右上角「从 URL / ZIP 安装」按钮，在弹窗中输入 `http://localhost:4174/apps/quick-notes/` 或 `http://localhost:4174/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可导入本地 `.zip` 安装包；点击「添加网址应用」可直接把任意 `http(s)` 网址添加为在线 iframe 子应用（需要联网，不支持离线与安装到桌面）；
   - 在 **第三方应用商店** 中添加 `http://localhost:4174/registry.json`（`pnpm dev` / `pnpm preview:all` 会启动示例商店服务），即可浏览示例第三方商店应用。
 - 在 **轻笔记** 中新建一条笔记并置顶，确认顶部/右下角宿主提示与自动保存。
 - 点击 **安装到桌面 → 在独立窗口打开并安装**，在新窗口打开 `http://localhost:4173/p/quick-notes/`：

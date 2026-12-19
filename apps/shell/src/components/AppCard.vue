@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
-import { getAppRouteBase } from '../core/base-url.js'
+import { formatIframeAppHost, getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
+import { getAppIconSrc } from '../core/iframe-apps.js'
 import { formatBytes } from '../core/installer.js'
 import AppIcon from './AppIcon.vue'
 
@@ -17,15 +18,14 @@ const emit = defineEmits<{
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
 
-const iconSrc = computed(() => {
-  const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
-})
-
+const iconSrc = computed(() => getAppIconSrc(props.app))
 const sizeLabel = computed(() => formatBytes(props.app.totalBytes))
 const isLocalZip = computed(
   () => props.app.sourceType === 'local-zip' || props.app.sourceUrl.startsWith('local-zip://'),
 )
+const iframeApp = computed(() => isIframeApp(props.app))
+const iframeUrl = computed(() => getIframeAppUrl(props.app))
+const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
 </script>
 
 <template>
@@ -40,15 +40,19 @@ const isLocalZip = computed(
       <div class="card-meta">
         <div class="card-title-row">
           <h3 class="card-title">{{ app.manifest.name }}</h3>
-          <span class="version-tag">v{{ app.manifest.version }}</span>
+          <span class="version-tag">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
         </div>
         <p class="card-desc">{{ app.manifest.description }}</p>
       </div>
     </div>
 
     <div class="card-stats">
-      <span class="badge badge-success">已离线缓存</span>
-      <span class="stat-text">
+      <span v-if="iframeApp" class="badge badge-warning">在线 iframe</span>
+      <span v-else class="badge badge-success">已离线缓存</span>
+      <span v-if="iframeApp" class="stat-text stat-url" :title="app.sourceUrl">
+        {{ sourceHost }} · 不支持离线
+      </span>
+      <span v-else class="stat-text">
         <template v-if="isLocalZip">本地 ZIP · </template>{{ sizeLabel }} · {{ app.manifest.files.length }} 个文件
       </span>
     </div>
@@ -62,7 +66,19 @@ const isLocalZip = computed(
       >
         打开应用
       </button>
+      <a
+        v-if="iframeApp && iframeUrl"
+        :id="`btn-external-${app.id}`"
+        :href="iframeUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-sm"
+        title="部分网站禁止 iframe 嵌入，如容器内显示空白可在此新窗口打开"
+      >
+        新窗口打开
+      </a>
       <button
+        v-else
         :id="`btn-desktop-${app.id}`"
         type="button"
         class="btn btn-sm"
@@ -71,6 +87,7 @@ const isLocalZip = computed(
         安装到桌面
       </button>
       <button
+        v-if="!iframeApp"
         :id="`btn-update-${app.id}`"
         type="button"
         class="btn btn-sm btn-ghost"
@@ -171,6 +188,13 @@ const isLocalZip = computed(
 .stat-text {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.stat-url {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-actions {

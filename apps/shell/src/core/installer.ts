@@ -12,6 +12,7 @@ import {
   type MortixAppManifest,
 } from '@mortix/sdk'
 import { getAppRouteBase, withBase } from './base-url.js'
+import { isIframeApp } from './app-mode.js'
 import { deleteInstalledApp, getInstalledApp, putInstalledApp } from './db.js'
 import { swError } from './pwa.js'
 import {
@@ -631,6 +632,9 @@ export interface AppUpdateCheckResult {
 }
 
 export async function checkAppUpdate(app: InstalledAppRecord): Promise<AppUpdateCheckResult> {
+  if (isIframeApp(app)) {
+    throw new Error('该应用为在线网址应用，直接访问目标网址，无需检查更新')
+  }
   if (
     app.sourceType === 'local-zip' ||
     app.sourceUrl.startsWith('local-zip://') ||

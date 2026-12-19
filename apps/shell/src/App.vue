@@ -9,6 +9,7 @@ import {
   refreshAuthConfig,
 } from './core/api.js'
 import { route, navigateTo } from './core/router.js'
+import { isIframeApp } from './core/app-mode.js'
 import {
   listInstalledApps,
   listRegistries,
@@ -101,14 +102,16 @@ function syncUrlWithApp(appId: string | null) {
 }
 
 async function openApp(app: InstalledAppRecord) {
-  if (!runtimeCapabilities.value.ok) {
-    pushToast(runtimeCapabilities.value.message, 'error', 5500)
-    return
-  }
-  await waitForServiceWorkerReady()
-  if (!runtimeCapabilities.value.ok) {
-    pushToast(runtimeCapabilities.value.message, 'error', 5500)
-    return
+  if (!isIframeApp(app)) {
+    if (!runtimeCapabilities.value.ok) {
+      pushToast(runtimeCapabilities.value.message, 'error', 5500)
+      return
+    }
+    await waitForServiceWorkerReady()
+    if (!runtimeCapabilities.value.ok) {
+      pushToast(runtimeCapabilities.value.message, 'error', 5500)
+      return
+    }
   }
   activeApp.value = app
   syncUrlWithApp(app.id)
@@ -121,6 +124,10 @@ function closeActiveApp() {
 }
 
 function handleIframeReady(iframe: HTMLIFrameElement | null) {
+  if (!activeApp.value || isIframeApp(activeApp.value)) {
+    hostBridge.attach(null, null)
+    return
+  }
   hostBridge.attach(iframe, activeApp.value)
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { idbCountAppKeys, type InstalledAppRecord } from '@mortix/sdk'
+import { isIframeApp } from '../core/app-mode.js'
 import { formatBytes } from '../core/installer.js'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 
 const clearData = ref(true)
 const dataKeyCount = ref<number | null>(null)
+const iframeApp = computed(() => isIframeApp(props.app))
 
 onMounted(async () => {
   try {
@@ -29,7 +31,10 @@ onMounted(async () => {
   <div class="modal-backdrop" @click.self="emit('cancel')">
     <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="uninstall-title">
       <h2 id="uninstall-title" class="modal-title">卸载「{{ app.manifest.name }}」</h2>
-      <p class="modal-desc">
+      <p v-if="iframeApp" class="modal-desc">
+        卸载将移除该在线网址应用在 Mortix 中的入口记录（不会影响目标网站本身）。它未缓存离线资源，也无法安装到桌面。
+      </p>
+      <p v-else class="modal-desc">
         卸载将立即删除本地缓存的 {{ app.manifest.files.length }} 个应用文件（释放
         {{ formatBytes(app.totalBytes) }}），并注销其在 Mortix 中的入口。若你曾将它添加到桌面，旧快捷方式再次打开时也会显示已卸载提示。
       </p>

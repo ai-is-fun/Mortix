@@ -3,6 +3,7 @@ import {
   MORTIX_APP_CACHE_PREFIX,
   MORTIX_SHELL_CACHE_PREFIX,
 } from '@mortix/sdk'
+import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
 import {
   buildAppWebManifest,
@@ -135,6 +136,14 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
     }
 
     const record = resolved.record
+
+    if (isIframeApp(record)) {
+      const externalUrl = getIframeAppUrl(record)
+      if (externalUrl) {
+        return Response.redirect(externalUrl, 302)
+      }
+      return new Response('Invalid online app URL', { status: 400 })
+    }
 
     if (parsed.relPath === 'manifest.webmanifest') {
       return new Response(JSON.stringify(buildAppWebManifest(record, SCOPE_PATH), null, 2), {

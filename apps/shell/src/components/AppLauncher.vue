@@ -39,7 +39,7 @@ const filteredApps = computed(() => {
       <div>
         <h1 class="page-title">我的应用</h1>
         <p class="page-subtitle">
-          所有已安装应用均已本地离线缓存，可在容器内直接运行或单独安装到电脑与手机桌面。
+          离线应用已缓存到本地，可断网运行或安装到桌面；在线网址应用通过 iframe 嵌入运行，需要联网访问。
         </p>
       </div>
       <div v-if="apps.length >= 2" class="header-tools">
@@ -59,7 +59,7 @@ const filteredApps = computed(() => {
       </div>
       <h2 class="empty-title">还没有安装任何应用</h2>
       <p class="empty-desc">
-        前往「发现与安装」，你可以浏览 Mortix 应用中心、添加第三方应用商店，或通过远程 URL / 本地 .zip 安装离线应用。
+        前往「发现与安装」，你可以浏览 Mortix 应用中心、添加第三方应用商店，或通过远程 URL / 本地 .zip 安装离线应用，也可以直接添加现成网址作为在线 iframe 子应用。
       </p>
       <button id="btn-empty-go-store" type="button" class="btn btn-primary" @click="emit('goStore')">
         前往发现与安装

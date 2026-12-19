@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
+import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { getAppRouteBase } from '../core/base-url.js'
+import { getAppIconSrc } from '../core/iframe-apps.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -21,15 +23,17 @@ const iframeEl = ref<HTMLIFrameElement | null>(null)
 const reloadNonce = ref(0)
 const menuOpen = ref(false)
 
+const iframeApp = computed(() => isIframeApp(props.app))
+const iframeUrl = computed(() => getIframeAppUrl(props.app))
+
 const appSrc = computed(() => {
+  if (iframeApp.value) return iframeUrl.value ?? ''
   const base = getAppRouteBase(props.app.id)
   return reloadNonce.value > 0 ? `${base}?_r=${reloadNonce.value}` : base
 })
 
-const iconSrc = computed(() => {
-  const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
-})
+const frameKey = computed(() => `${props.app.id}:${reloadNonce.value}`)
+const iconSrc = computed(() => getAppIconSrc(props.app))
 
 watch(
   () => props.app.id,
@@ -120,7 +124,7 @@ function handleUninstallFromMenu() {
               </option>
             </select>
             <span v-else class="active-app-name">{{ app.manifest.name }}</span>
-            <span class="app-ver">v{{ app.manifest.version }}</span>
+            <span class="app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
           </div>
         </div>
 
@@ -129,7 +133,19 @@ function handleUninstallFromMenu() {
             <button id="btn-viewport-reload" type="button" class="btn btn-sm btn-ghost" @click="reloadFrame">
               重载
             </button>
+            <a
+              v-if="iframeApp && iframeUrl"
+              id="btn-viewport-external"
+              :href="iframeUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-sm btn-primary"
+              title="部分网站禁止 iframe 嵌入，如容器内显示空白可在此新窗口打开"
+            >
+              新窗口打开
+            </a>
             <button
+              v-else
               id="btn-viewport-desktop"
               type="button"
               class="btn btn-sm btn-primary"
@@ -148,7 +164,18 @@ function handleUninstallFromMenu() {
           </div>
 
           <div class="mobile-actions">
+            <a
+              v-if="iframeApp && iframeUrl"
+              id="btn-viewport-external-mobile"
+              :href="iframeUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-sm btn-primary mobile-install-btn"
+            >
+              新窗口
+            </a>
             <button
+              v-else
               id="btn-viewport-desktop-mobile"
               type="button"
               class="btn btn-sm btn-primary mobile-install-btn"
@@ -175,7 +202,7 @@ function handleUninstallFromMenu() {
       <div v-if="menuOpen" class="mobile-menu" role="menu" aria-label="应用操作菜单">
         <div class="menu-header">
           <span class="menu-app-name">{{ app.manifest.name }}</span>
-          <span class="menu-app-ver">v{{ app.manifest.version }}</span>
+          <span class="menu-app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
         </div>
         <button
           id="btn-mobile-menu-reload"
@@ -186,7 +213,19 @@ function handleUninstallFromMenu() {
         >
           重新加载应用
         </button>
+        <a
+          v-if="iframeApp && iframeUrl"
+          id="btn-mobile-menu-external"
+          :href="iframeUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="menu-item menu-item-link"
+          role="menuitem"
+        >
+          在新窗口打开
+        </a>
         <button
+          v-else
           id="btn-mobile-menu-desktop"
           type="button"
           class="menu-item"
@@ -210,10 +249,12 @@ function handleUninstallFromMenu() {
 
     <div class="frame-wrap">
       <iframe
+        :key="frameKey"
         ref="iframeEl"
         class="app-frame"
         :title="app.manifest.name"
         :src="appSrc"
+        allowfullscreen
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
       />
     </div>
@@ -389,6 +430,12 @@ function handleUninstallFromMenu() {
 
 .menu-item:hover {
   background: var(--bg-subtle);
+}
+
+.menu-item-link {
+  display: block;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .menu-divider {

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
+import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { getAppRouteBase } from '../core/base-url.js'
+import { getAppIconSrc } from '../core/iframe-apps.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -12,11 +14,10 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const iframeApp = computed(() => isIframeApp(props.app))
+const iframeUrl = computed(() => getIframeAppUrl(props.app))
 const standaloneUrl = computed(() => getAppRouteBase(props.app.id))
-const iconSrc = computed(() => {
-  const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
-})
+const iconSrc = computed(() => getAppIconSrc(props.app))
 
 function openStandaloneWindow() {
   window.open(standaloneUrl.value, '_blank', 'noopener')
@@ -35,12 +36,26 @@ function openStandaloneWindow() {
           :size="44"
         />
         <div class="modal-head-text">
-          <h2 id="install-guide-title" class="modal-title">安装「{{ app.manifest.name }}」到桌面</h2>
-          <p class="modal-sub">独立 PWA 作用域：<code>{{ standaloneUrl }}</code></p>
+          <h2 v-if="iframeApp" id="install-guide-title" class="modal-title">
+            「{{ app.manifest.name }}」是在线网址应用
+          </h2>
+          <h2 v-else id="install-guide-title" class="modal-title">
+            安装「{{ app.manifest.name }}」到桌面
+          </h2>
+          <p v-if="iframeApp" class="modal-sub">
+            目标网址：<code>{{ app.sourceUrl }}</code>
+          </p>
+          <p v-else class="modal-sub">独立 PWA 作用域：<code>{{ standaloneUrl }}</code></p>
         </div>
       </div>
 
-      <div class="guide-body">
+      <div v-if="iframeApp" class="guide-body">
+        <p class="guide-lead">
+          在线网址应用通过 iframe 嵌入目标网站运行，不缓存本地离线资源，也不提供 Mortix 独立 PWA 安装到桌面能力。你可以在容器内直接使用，或到浏览器新窗口打开目标网址。
+        </p>
+      </div>
+
+      <div v-else class="guide-body">
         <p class="guide-lead">
           Mortix 为每个应用分配了独立的离线页面和 Web App Manifest，安装后的桌面图标可直接启动该应用，并与容器内共享同一份本地数据。
         </p>
@@ -63,7 +78,19 @@ function openStandaloneWindow() {
 
       <div class="modal-actions">
         <button type="button" class="btn" @click="emit('close')">取消</button>
+        <a
+          v-if="iframeApp && iframeUrl"
+          id="btn-open-external-url"
+          :href="iframeUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary"
+          @click="emit('close')"
+        >
+          在新窗口打开
+        </a>
         <button
+          v-else
           id="btn-open-standalone-pwa"
           type="button"
           class="btn btn-primary"

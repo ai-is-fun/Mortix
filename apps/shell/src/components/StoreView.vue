@@ -15,6 +15,7 @@ import {
 } from '../core/api.js'
 import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
+import { installIframeApp } from '../core/iframe-apps.js'
 import {
   fetchManifestPreview,
   formatBytes,
@@ -59,6 +60,56 @@ function openManualInstall() {
 function closeManualInstall() {
   if (previewLoading.value || installingKey.value) return
   showManualInstall.value = false
+}
+
+// Online iframe app state
+const showWebAppModal = ref(false)
+const webAppUrl = ref('')
+const webAppName = ref('')
+const webAppDescription = ref('')
+const webAppIconUrl = ref('')
+const webAppError = ref<string | null>(null)
+const addingWebApp = ref(false)
+
+function openWebAppModal() {
+  webAppError.value = null
+  showWebAppModal.value = true
+}
+
+function closeWebAppModal() {
+  if (addingWebApp.value) return
+  showWebAppModal.value = false
+}
+
+async function handleAddWebApp() {
+  if (addingWebApp.value) return
+  webAppError.value = null
+  addingWebApp.value = true
+  try {
+    const { record, created } = await installIframeApp({
+      url: webAppUrl.value,
+      name: webAppName.value,
+      description: webAppDescription.value,
+      iconUrl: webAppIconUrl.value,
+    })
+    pushToast(
+      created
+        ? `「${record.manifest.name}」已添加为在线网址应用（iframe 嵌入，不支持离线）`
+        : '该网址应用已存在，已定位到我的应用',
+      created ? 'success' : 'info',
+      5000,
+    )
+    showWebAppModal.value = false
+    webAppUrl.value = ''
+    webAppName.value = ''
+    webAppDescription.value = ''
+    webAppIconUrl.value = ''
+    emit('installed', record)
+  } catch (err) {
+    webAppError.value = err instanceof Error ? err.message : '添加网址应用失败'
+  } finally {
+    addingWebApp.value = false
+  }
 }
 
 // Cloud management-center app catalog state
@@ -473,14 +524,24 @@ onMounted(() => {
           浏览 Mortix 应用中心与第三方应用商店；安装后的资源将完整缓存到本地，断网亦可运行。
         </p>
       </div>
-      <button
-        id="btn-open-manual-install"
-        type="button"
-        class="btn"
-        @click="openManualInstall"
-      >
-        从 URL / ZIP 安装
-      </button>
+      <div class="header-actions">
+        <button
+          id="btn-open-web-app"
+          type="button"
+          class="btn"
+          @click="openWebAppModal"
+        >
+          添加网址应用
+        </button>
+        <button
+          id="btn-open-manual-install"
+          type="button"
+          class="btn"
+          @click="openManualInstall"
+        >
+          从 URL / ZIP 安装
+        </button>
+      </div>
     </div>
 
     <!-- Cloud Management Center App Catalog -->
@@ -892,6 +953,115 @@ onMounted(() => {
         </div>
       </div>
     </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="showWebAppModal"
+        class="manual-modal-overlay"
+        @click.self="closeWebAppModal"
+      >
+        <div
+          class="manual-modal surface-card"
+          role="dialog"
+          aria-modal="true"
+          aria-label="添加在线网址应用"
+        >
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">添加在线网址应用</h2>
+              <p class="panel-sub">
+                将一个现成网站作为子应用嵌入 Mortix（iframe），不缓存离线资源，也无法安装到桌面。
+              </p>
+            </div>
+            <button
+              id="btn-close-web-app"
+              type="button"
+              class="btn btn-sm btn-ghost"
+              :disabled="addingWebApp"
+              aria-label="关闭"
+              @click="closeWebAppModal"
+            >
+              ✕
+            </button>
+          </div>
+
+          <form class="web-app-form" @submit.prevent="handleAddWebApp">
+            <label class="field">
+              <span class="field-label">应用网址 <span class="required">*</span></span>
+              <input
+                id="input-web-app-url"
+                v-model="webAppUrl"
+                type="url"
+                class="input"
+                placeholder="https://example.com/app/"
+                required
+              />
+            </label>
+
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">应用名称（可选）</span>
+                <input
+                  id="input-web-app-name"
+                  v-model="webAppName"
+                  type="text"
+                  class="input"
+                  placeholder="留空默认使用域名"
+                  maxlength="60"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">图标 URL（可选）</span>
+                <input
+                  id="input-web-app-icon"
+                  v-model="webAppIconUrl"
+                  type="url"
+                  class="input"
+                  placeholder="默认使用网站 favicon.ico"
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field-label">描述（可选）</span>
+              <input
+                id="input-web-app-desc"
+                v-model="webAppDescription"
+                type="text"
+                class="input"
+                placeholder="一句话介绍这个应用"
+                maxlength="140"
+              />
+            </label>
+
+            <p class="web-app-note">
+              该应用以 iframe 方式直接加载目标网址，需要联网使用，不提供离线缓存和“安装到桌面”独立 PWA 入口。若目标网站通过 X-Frame-Options 或 CSP frame-ancestors 禁止嵌入，容器内可能显示空白，可使用“新窗口打开”。
+            </p>
+
+            <p v-if="webAppError" class="error-banner">{{ webAppError }}</p>
+
+            <div class="web-app-actions">
+              <button
+                type="button"
+                class="btn"
+                :disabled="addingWebApp"
+                @click="closeWebAppModal"
+              >
+                取消
+              </button>
+              <button
+                id="btn-confirm-add-web-app"
+                type="submit"
+                class="btn btn-primary"
+                :disabled="!webAppUrl.trim() || addingWebApp"
+              >
+                {{ addingWebApp ? '添加中...' : '添加应用' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -946,6 +1116,60 @@ onMounted(() => {
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.web-app-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.required {
+  color: var(--danger);
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.web-app-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.web-app-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .panel-card {
@@ -1338,6 +1562,24 @@ onMounted(() => {
 @media (max-width: 640px) {
   .panel-card {
     padding: 15px;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions .btn {
+    flex: 1;
+    height: 38px;
+  }
+
+  .field-row {
+    flex-direction: column;
+  }
+
+  .web-app-actions .btn {
+    flex: 1;
+    height: 38px;
   }
 
   .url-form .input,

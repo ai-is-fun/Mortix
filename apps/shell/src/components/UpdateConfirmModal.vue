@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import type { InstalledAppRecord, MortixAppManifest } from '@mortix/sdk'
-import { getAppRouteBase } from '../core/base-url.js'
+import { getAppIconSrc } from '../core/iframe-apps.js'
 import type { InstallProgress } from '../core/installer.js'
 import AppIcon from './AppIcon.vue'
 
@@ -17,10 +17,7 @@ const emit = defineEmits<{
   (e: 'confirm'): void
 }>()
 
-const iconSrc = computed(() => {
-  const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
-  return first ? `${getAppRouteBase(props.app.id)}${first}` : undefined
-})
+const iconSrc = computed(() => getAppIconSrc(props.app))
 
 const progressLabel = computed(() => {
   if (!props.busy) return ''
