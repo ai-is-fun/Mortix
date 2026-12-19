@@ -631,6 +631,15 @@ export interface AppUpdateCheckResult {
   zipPackage?: PreparedZipPackage
 }
 
+export interface AppUpdateState {
+  status: 'checking' | 'available' | 'latest' | 'error'
+  latestVersion?: string
+  manifestUrl?: string
+  latestManifest?: MortixAppManifest
+  zipPackage?: PreparedZipPackage
+  error?: string
+}
+
 export async function checkAppUpdate(app: InstalledAppRecord): Promise<AppUpdateCheckResult> {
   if (isIframeApp(app)) {
     throw new Error('该应用为在线网址应用，直接访问目标网址，无需检查更新')

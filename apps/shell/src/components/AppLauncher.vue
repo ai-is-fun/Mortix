@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
+import type { AppUpdateState } from '../core/installer.js'
 import AppCard from './AppCard.vue'
 
 const emptyLogoSrc = withBase('favicon.svg')
@@ -9,17 +10,31 @@ const emptyLogoSrc = withBase('favicon.svg')
 const props = defineProps<{
   apps: InstalledAppRecord[]
   checkingAppId: string | null
+  updateStates?: Record<string, AppUpdateState>
 }>()
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
   (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
+  (e: 'updateApp', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'goStore'): void
 }>()
 
 const query = ref('')
+
+const updatableCount = computed(() => {
+  const states = props.updateStates
+  if (!states) return 0
+  return props.apps.filter((app) => states[app.id]?.status === 'available').length
+})
+
+function isCheckingUpdate(app: InstalledAppRecord): boolean {
+  return (
+    props.checkingAppId === app.id || props.updateStates?.[app.id]?.status === 'checking'
+  )
+}
 
 const filteredApps = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -40,6 +55,9 @@ const filteredApps = computed(() => {
         <h1 class="page-title">我的应用</h1>
         <p class="page-subtitle">
           离线应用已缓存到本地，可断网运行或安装到桌面；在线网址应用通过 iframe 嵌入运行，需要联网访问。
+        </p>
+        <p v-if="updatableCount > 0" class="update-summary">
+          发现 {{ updatableCount }} 个应用有新版本，可直接点击「更新」升级。
         </p>
       </div>
       <div v-if="apps.length >= 2" class="header-tools">
@@ -76,10 +94,13 @@ const filteredApps = computed(() => {
         v-for="app in filteredApps"
         :key="app.id"
         :app="app"
-        :checking-update="checkingAppId === app.id"
+        :checking-update="isCheckingUpdate(app)"
+        :update-available="updateStates?.[app.id]?.status === 'available'"
+        :latest-version="updateStates?.[app.id]?.latestVersion"
         @open="emit('open', $event)"
         @install-desktop="emit('installDesktop', $event)"
         @check-update="emit('checkUpdate', $event)"
+        @update="emit('updateApp', $event)"
         @uninstall="emit('uninstall', $event)"
       />
     </div>
@@ -112,6 +133,13 @@ const filteredApps = computed(() => {
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
+}
+
+.update-summary {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--primary);
 }
 
 .header-tools {

@@ -139,6 +139,33 @@ describe('validation utilities', () => {
     ).toThrow(/tags/)
   })
 
+  it('preserves optional manifest visibility and rejects invalid values', () => {
+    const manifest = validateAppManifest({
+      schemaVersion: 1,
+      id: 'quick-notes',
+      name: '轻笔记',
+      version: '1.0.0',
+      description: 'Offline notes',
+      visibility: 'private',
+      icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
+      files: ['index.html'],
+    })
+    expect(manifest.visibility).toBe('private')
+
+    expect(() =>
+      validateAppManifest({
+        schemaVersion: 1,
+        id: 'quick-notes',
+        name: '轻笔记',
+        version: '1.0.0',
+        description: 'Offline notes',
+        visibility: 'secret',
+        icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
+        files: ['index.html'],
+      }),
+    ).toThrow(/visibility/)
+  })
+
   it('validates registry index and resolves relative manifestUrl and packageUrl', () => {
     const registry = validateRegistryIndex(
       {

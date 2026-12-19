@@ -2,7 +2,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
 import { MORTIX_DEFAULT_MANIFEST_FILE } from './protocol.js'
-import type { MortixAppIcon, MortixAppManifest, MortixPermission } from './types.js'
+import type {
+  MortixAppIcon,
+  MortixAppManifest,
+  MortixAppVisibility,
+  MortixPermission,
+} from './types.js'
 import { isSafeRelativePath, isValidAppId, validateAppManifest } from './validation.js'
 
 export interface MortixAppPluginOptions {
@@ -15,6 +20,7 @@ export interface MortixAppPluginOptions {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -91,6 +97,7 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         themeColor: options.themeColor,
         backgroundColor: options.backgroundColor,
         tags: options.tags,
+        visibility: options.visibility,
         entry,
         icons: options.icons,
         files,

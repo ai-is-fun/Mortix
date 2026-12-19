@@ -429,10 +429,12 @@ export async function handleAdminUploadApp(request: Request, env: Env, actor: Au
     .first<{ id: string; visibility: AppVisibility; tags_json: string }>()
 
   const formVisibility = form.get('visibility')
+  const formVisibilityValue =
+    typeof formVisibility === 'string' && formVisibility.trim() ? formVisibility : manifest.visibility
   // 更新已有应用时沿用旧版本可见性，避免再次上传时误覆盖管理员已调整的可见性
   const visibility = existingApp
     ? existingApp.visibility
-    : parseVisibility(typeof formVisibility === 'string' ? formVisibility : undefined, 'protected')
+    : parseVisibility(formVisibilityValue, 'protected')
   const existingTags = existingApp ? parseTags(safeJsonParse<unknown>(existingApp.tags_json, [])) : []
   const formTags = form.get('tags')
   const extraFormTags =

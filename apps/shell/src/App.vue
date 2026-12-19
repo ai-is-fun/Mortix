@@ -21,6 +21,7 @@ import {
   checkAppUpdate,
   installOrUpdateApp,
   uninstallApp,
+  type AppUpdateState,
   type InstallProgress,
 } from './core/installer.js'
 import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
@@ -57,6 +58,7 @@ const installGuideApp = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
 const uninstalling = ref(false)
 const checkingAppId = ref<string | null>(null)
+const updateStates = ref<Record<string, AppUpdateState>>({})
 const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
@@ -84,6 +86,73 @@ async function reloadApps() {
     const refreshed = installedApps.value.find((a) => a.id === activeApp.value?.id) ?? null
     activeApp.value = refreshed
   }
+  const installedIds = new Set(installedApps.value.map((app) => app.id))
+  const pruned = Object.fromEntries(
+    Object.entries(updateStates.value).filter(([appId]) => installedIds.has(appId)),
+  )
+  if (Object.keys(pruned).length !== Object.keys(updateStates.value).length) {
+    updateStates.value = pruned
+  }
+}
+
+function isAutoUpdateCheckable(app: InstalledAppRecord): boolean {
+  if (isIframeApp(app)) return false
+  if (app.sourceType === 'local-zip' || app.sourceUrl.startsWith('local-zip://') || !app.sourceUrl) {
+    return false
+  }
+  return true
+}
+
+let autoUpdateRunId = 0
+
+async function autoCheckInstalledAppUpdates() {
+  const targets = installedApps.value.filter(isAutoUpdateCheckable)
+  if (targets.length === 0) return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+
+  const runId = ++autoUpdateRunId
+  const nextStates: Record<string, AppUpdateState> = { ...updateStates.value }
+  for (const app of targets) {
+    nextStates[app.id] = { ...nextStates[app.id], status: 'checking' }
+  }
+  updateStates.value = nextStates
+
+  let index = 0
+  const worker = async () => {
+    while (index < targets.length) {
+      const app = targets[index++]!
+      try {
+        const result = await checkAppUpdate(app)
+        if (runId !== autoUpdateRunId) return
+        const current = installedApps.value.find((item) => item.id === app.id)
+        if (!current || current.manifest.version !== app.manifest.version) continue
+        updateStates.value = {
+          ...updateStates.value,
+          [app.id]: result.hasUpdate
+            ? {
+                status: 'available',
+                latestVersion: result.latestVersion,
+                manifestUrl: result.manifestUrl,
+                latestManifest: result.manifest,
+                zipPackage: result.zipPackage,
+              }
+            : { status: 'latest', latestVersion: result.latestVersion },
+        }
+      } catch (err) {
+        if (runId !== autoUpdateRunId) return
+        const previous = updateStates.value[app.id]
+        if (previous?.status === 'available') continue
+        updateStates.value = {
+          ...updateStates.value,
+          [app.id]: {
+            status: 'error',
+            error: err instanceof Error ? err.message : '检查更新失败',
+          },
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, targets.length) }, () => worker()))
 }
 
 async function reloadRegistries() {
@@ -146,8 +215,22 @@ async function handleCheckUpdate(app: InstalledAppRecord) {
   try {
     const result = await checkAppUpdate(app)
     if (!result.hasUpdate) {
+      updateStates.value = {
+        ...updateStates.value,
+        [app.id]: { status: 'latest', latestVersion: result.latestVersion },
+      }
       pushToast(`「${app.manifest.name}」已是最新版本 (v${app.manifest.version})`, 'info')
       return
+    }
+    updateStates.value = {
+      ...updateStates.value,
+      [app.id]: {
+        status: 'available',
+        latestVersion: result.latestVersion,
+        manifestUrl: result.manifestUrl,
+        latestManifest: result.manifest,
+        zipPackage: result.zipPackage,
+      },
     }
     pendingUpdate.value = {
       app,
@@ -156,9 +239,35 @@ async function handleCheckUpdate(app: InstalledAppRecord) {
       zipPackage: result.zipPackage,
     }
   } catch (err) {
+    updateStates.value = {
+      ...updateStates.value,
+      [app.id]: {
+        status: 'error',
+        error: err instanceof Error ? err.message : '检查更新失败',
+      },
+    }
     pushToast(err instanceof Error ? err.message : '检查更新失败', 'error')
   } finally {
     checkingAppId.value = null
+  }
+}
+
+function handleUpdateApp(app: InstalledAppRecord) {
+  if (updatingApp.value) return
+  const state = updateStates.value[app.id]
+  if (
+    state?.status !== 'available' ||
+    !state.manifestUrl ||
+    !state.latestManifest
+  ) {
+    void handleCheckUpdate(app)
+    return
+  }
+  pendingUpdate.value = {
+    app,
+    manifestUrl: state.manifestUrl,
+    latestManifest: state.latestManifest,
+    zipPackage: state.zipPackage,
   }
 }
 
@@ -184,6 +293,9 @@ async function confirmPendingUpdate() {
         forceZip: target.app.sourceType === 'zip',
       },
     )
+    const nextStates = { ...updateStates.value }
+    delete nextStates[target.app.id]
+    updateStates.value = nextStates
     await reloadApps()
     pendingUpdate.value = null
     pushToast(
@@ -207,6 +319,9 @@ async function confirmUninstall(clearData: boolean) {
       closeActiveApp()
     }
     await uninstallApp(target.id, { clearData })
+    const nextStates = { ...updateStates.value }
+    delete nextStates[target.id]
+    updateStates.value = nextStates
     await reloadApps()
     pushToast(
       `已卸载「${target.manifest.name}」${clearData ? '并清除本地数据' : ''}`,
@@ -290,6 +405,18 @@ watch(route, (current) => {
     }
   }
 })
+
+watch(
+  [route, myTab, installedApps, activeApp],
+  ([currentRoute, currentTab, , currentApp]) => {
+    if (currentRoute === 'my' && currentTab === 'launcher' && !currentApp) {
+      void autoCheckInstalledAppUpdates()
+    } else {
+      autoUpdateRunId++
+    }
+  },
+  { immediate: true },
+)
 
 function handleResumeSync() {
   if (!currentUser.value || installedApps.value.length === 0) return
@@ -401,9 +528,11 @@ onBeforeUnmount(() => {
           v-if="myTab === 'launcher'"
           :apps="installedApps"
           :checking-app-id="checkingAppId"
+          :update-states="updateStates"
           @open="openApp"
           @install-desktop="installGuideApp = $event"
           @check-update="handleCheckUpdate"
+          @update-app="handleUpdateApp"
           @uninstall="uninstallTarget = $event"
           @go-store="handleTabChange('store')"
         />

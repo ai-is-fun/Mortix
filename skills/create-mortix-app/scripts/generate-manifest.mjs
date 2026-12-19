@@ -31,6 +31,7 @@ Options:
   --theme-color <hex>       Theme color (e.g. "#2563eb")
   --background-color <hex>  Splash background color (e.g. "#ffffff")
   --tags <list>             Comma-separated tags (e.g. "效率,笔记")
+  --visibility <level>      Initial visibility: public | protected | private
   --entry <rel-path>        HTML entry relative path (default: "index.html")
   --permissions <list>      Comma-separated permissions ("storage,notify")
   --no-strip-crossorigin    Do not strip crossorigin attributes from entry HTML
@@ -74,6 +75,7 @@ function parseArgs(argv) {
     ['--theme-color', 'themeColor'],
     ['--background-color', 'backgroundColor'],
     ['--tags', 'tags'],
+    ['--visibility', 'visibility'],
     ['--entry', 'entry'],
     ['--permissions', 'permissions'],
   ])
@@ -255,6 +257,17 @@ function validateAndNormalizeManifest(raw) {
     }
   }
 
+  let visibility
+  if (raw.visibility !== undefined) {
+    if (
+      typeof raw.visibility !== 'string' ||
+      !['public', 'protected', 'private'].includes(raw.visibility)
+    ) {
+      throw new Error('visibility must be one of: public, protected, private')
+    }
+    visibility = raw.visibility
+  }
+
   let permissions
   if (raw.permissions !== undefined) {
     if (!Array.isArray(raw.permissions)) {
@@ -292,6 +305,9 @@ function validateAndNormalizeManifest(raw) {
   }
   if (tags !== undefined && tags.length > 0) {
     manifest.tags = tags
+  }
+  if (visibility !== undefined) {
+    manifest.visibility = visibility
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -373,6 +389,7 @@ async function main() {
     themeColor: cli.themeColor ?? config.themeColor,
     backgroundColor: cli.backgroundColor ?? config.backgroundColor,
     tags,
+    visibility: cli.visibility ?? config.visibility,
     entry,
     icons,
     files,

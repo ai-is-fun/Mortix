@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { inspectMortixZip } from '../../core/zip.js'
 import {
   deleteApp,
   formatBytes,
@@ -37,6 +38,9 @@ const uploading = ref(false)
 const uploadProgress = ref(0)
 const uploadError = ref<string | null>(null)
 const dragOver = ref(false)
+const parsingFile = ref(false)
+const parsedManifest = ref<{ id: string; name: string; version: string } | null>(null)
+let parseSeq = 0
 
 const grantsApp = ref<AdminApp | null>(null)
 const grantsSelection = ref<string[]>([])
@@ -79,15 +83,44 @@ function chooseFile() {
   fileInput.value?.click()
 }
 
+async function parseZipManifest(file: File) {
+  const seq = ++parseSeq
+  parsingFile.value = true
+  parsedManifest.value = null
+  try {
+    const zipPackage = await inspectMortixZip(await file.arrayBuffer(), '')
+    if (seq !== parseSeq) return
+    const manifest = zipPackage.manifest
+    uploadVisibility.value = manifest.visibility ?? 'public'
+    uploadTags.value = (manifest.tags ?? []).join(', ')
+    parsedManifest.value = {
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+    }
+  } catch (err) {
+    if (seq !== parseSeq) return
+    uploadError.value = err instanceof Error ? `解析应用包失败：${err.message}` : '解析应用包失败'
+  } finally {
+    if (seq === parseSeq) parsingFile.value = false
+  }
+}
+
 function setFile(file: File | null) {
   uploadError.value = null
   if (!file) return
   if (!file.name.toLowerCase().endsWith('.zip')) {
+    parseSeq++
+    parsingFile.value = false
+    parsedManifest.value = null
     uploadError.value = '请选择 .zip 格式的 Mortix 应用包'
     selectedFile.value = null
     return
   }
   selectedFile.value = file
+  uploadVisibility.value = 'public'
+  uploadTags.value = ''
+  void parseZipManifest(file)
 }
 
 function handleFileChange(event: Event) {
@@ -105,7 +138,7 @@ function handleDrop(event: DragEvent) {
 }
 
 async function handleUpload() {
-  if (uploading.value) return
+  if (uploading.value || parsingFile.value) return
   uploadError.value = null
   if (!selectedFile.value) {
     uploadError.value = '请先选择应用 .zip 安装包'
@@ -122,8 +155,11 @@ async function handleUpload() {
         uploadProgress.value = percent
       },
     )
+    parseSeq++
     selectedFile.value = null
+    uploadVisibility.value = 'public'
     uploadTags.value = ''
+    parsedManifest.value = null
     emit('notify', `已发布应用「${app.name}」v${app.version}`, 'success')
     emit('changed')
     await load()
@@ -305,7 +341,14 @@ onMounted(() => {
           <strong v-if="selectedFile">{{ selectedFile.name }}</strong>
           <strong v-else>拖拽应用 .zip 到此处，或点击选择文件</strong>
           <span class="muted">
-            {{ selectedFile ? formatBytes(selectedFile.size) : '最大支持 50 MB 的 Mortix 应用包' }}
+            <template v-if="parsingFile">正在解析安装包内容...</template>
+            <template v-else-if="selectedFile">
+              {{ formatBytes(selectedFile.size) }}
+              <template v-if="parsedManifest">
+                · {{ parsedManifest.name }} v{{ parsedManifest.version }}
+              </template>
+            </template>
+            <template v-else>最大支持 50 MB 的 Mortix 应用包</template>
           </span>
         </div>
         <button class="btn btn-sm" type="button" :disabled="uploading" @click="chooseFile">
@@ -333,7 +376,7 @@ onMounted(() => {
             :disabled="uploading"
           />
           <span class="field-hint">
-            服务端会自动读取包内 mortix-manifest.json 的 tags，并与旧版本已设置的标签及此处补充标签合并。
+            选择 .zip 后会自动解析包内 mortix-manifest.json 并回填可见性与标签，可继续修改；服务端会与旧版本已设置的标签合并去重。
           </span>
         </label>
       </div>
@@ -355,10 +398,10 @@ onMounted(() => {
           id="btn-upload-app"
           class="btn btn-primary"
           type="button"
-          :disabled="uploading || !selectedFile"
+          :disabled="uploading || parsingFile || !selectedFile"
           @click="handleUpload"
         >
-          {{ uploading ? '上传中...' : '上传并发布' }}
+          {{ uploading ? '上传中...' : parsingFile ? '解析中...' : '上传并发布' }}
         </button>
       </div>
     </div>

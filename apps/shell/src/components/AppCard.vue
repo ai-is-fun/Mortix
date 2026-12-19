@@ -9,12 +9,15 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   checkingUpdate?: boolean
+  updateAvailable?: boolean
+  latestVersion?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
   (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
+  (e: 'update', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
 
@@ -26,6 +29,14 @@ const isLocalZip = computed(
 const iframeApp = computed(() => isIframeApp(props.app))
 const iframeUrl = computed(() => getIframeAppUrl(props.app))
 const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
+
+function handleUpdateClick() {
+  if (props.updateAvailable) {
+    emit('update', props.app)
+  } else {
+    emit('checkUpdate', props.app)
+  }
+}
 </script>
 
 <template>
@@ -41,6 +52,9 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
         <div class="card-title-row">
           <h3 class="card-title">{{ app.manifest.name }}</h3>
           <span class="version-tag">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
+          <span v-if="updateAvailable" class="update-badge">
+            可更新{{ latestVersion ? ` v${latestVersion}` : '' }}
+          </span>
         </div>
         <p class="card-desc">{{ app.manifest.description }}</p>
       </div>
@@ -90,12 +104,25 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
         v-if="!iframeApp"
         :id="`btn-update-${app.id}`"
         type="button"
-        class="btn btn-sm btn-ghost"
-        :disabled="checkingUpdate || isLocalZip"
-        :title="isLocalZip ? '本地 ZIP 导入，请重新导入新版 ZIP 更新' : undefined"
-        @click="emit('checkUpdate', app)"
+        class="btn btn-sm"
+        :class="updateAvailable ? 'btn-primary' : 'btn-ghost'"
+        :disabled="checkingUpdate || (!updateAvailable && isLocalZip)"
+        :title="
+          updateAvailable
+            ? `更新到 v${latestVersion ?? ''}`
+            : isLocalZip
+              ? '本地 ZIP 导入，请重新导入新版 ZIP 更新'
+              : undefined
+        "
+        @click="handleUpdateClick"
       >
-        {{ checkingUpdate ? '检查中...' : '检查更新' }}
+        {{
+          checkingUpdate
+            ? '检查中...'
+            : updateAvailable
+              ? `更新${latestVersion ? `到 v${latestVersion}` : ''}`
+              : '检查更新'
+        }}
       </button>
       <button
         :id="`btn-uninstall-${app.id}`"
@@ -162,6 +189,17 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
   background: var(--bg-subtle);
   color: var(--text-secondary);
   flex-shrink: 0;
+}
+
+.update-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--primary-soft, color-mix(in srgb, var(--primary) 14%, transparent));
+  color: var(--primary);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .card-desc {

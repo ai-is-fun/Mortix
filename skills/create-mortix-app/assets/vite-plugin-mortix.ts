@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
 
 export type MortixPermission = 'storage' | 'notify'
+export type MortixAppVisibility = 'public' | 'protected' | 'private'
 
 export interface MortixAppIcon {
   src: string
@@ -22,6 +23,7 @@ export interface MortixAppManifest {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry: string
   icons: MortixAppIcon[]
   files: string[]
@@ -38,6 +40,7 @@ export interface MortixAppPluginOptions {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -176,6 +179,17 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  let visibility: MortixAppVisibility | undefined
+  if (obj.visibility !== undefined) {
+    if (
+      typeof obj.visibility !== 'string' ||
+      !['public', 'protected', 'private'].includes(obj.visibility)
+    ) {
+      throw new Error('[mortixAppPlugin] visibility 只能为 public、protected 或 private')
+    }
+    visibility = obj.visibility as MortixAppVisibility
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -214,6 +228,9 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (tags !== undefined && tags.length > 0) {
     manifest.tags = tags
+  }
+  if (visibility !== undefined) {
+    manifest.visibility = visibility
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -310,6 +327,7 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         themeColor: options.themeColor,
         backgroundColor: options.backgroundColor,
         tags: options.tags,
+        visibility: options.visibility,
         entry,
         icons: options.icons,
         files,
