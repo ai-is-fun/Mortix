@@ -6,7 +6,7 @@ Mortix 允许用户直接通过 **远程 URL**（应用目录、`mortix-manifest
 
 - **轻量离线宿主壳（Shell PWA）**：壳本身支持离线启动与桌面安装。根路径 `/` 默认展示 Mortix 项目介绍页，应用工作区位于 `/my/`。
 - **远程 / ZIP 本地化安装**：自动拉取 `mortix-manifest.json`（或解压远程/本地 `.zip` 安装包）及其声明的全部静态资源，离线后彻底脱离原远程服务器运行。
-- **在线网址子应用（iframe）**：在「发现与安装 → 添加网址应用」中可直接输入一个现成应用网址作为子应用，在容器内通过 `iframe` 嵌入运行。此类应用需要联网访问，不缓存离线资源，也不提供安装到桌面 / 独立 PWA 入口；若目标网站禁止 iframe 嵌入，可使用「新窗口打开」。
+- **在线网址子应用（iframe）**：在「发现与安装 → 添加网址应用」中可直接输入一个现成应用网址作为子应用，在容器内通过 `iframe` 嵌入运行；Shell 会通过后端 `/api/url-meta` 自动抓取目标网页的标题、描述与图标并回填表单（可手动修改）。此类应用需要联网访问，不缓存离线资源，也不提供安装到桌面 / 独立 PWA 入口；若目标网站禁止 iframe 嵌入，可使用「新窗口打开」。
 - **子应用独立桌面安装（PC / 手机）**：每个已安装的离线应用拥有互不冲突的独立入口（`/p/<appId>/`）与动态合成的 `manifest.webmanifest`，可单独添加到电脑桌面或手机主屏幕。
 - **容器内 / 独立运行共享数据**：无论在 Mortix 容器内 `<iframe>` 中运行，还是从桌面独立图标启动，应用通过 `@mortix/sdk` 读写同一份按 `appId` 隔离的本地 IndexedDB 数据。
 - **彻底卸载**：一键清空该应用的 Cache Storage 静态包缓存，并可选择同步清理其本地 IndexedDB 业务数据；桌面残留的旧快捷方式打开时会显示友好的已卸载提示页。
@@ -161,6 +161,7 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/apps/:id/mortix-manifest.json` | 应用清单 |
 | `GET` | `/api/apps/:id/package.zip` | 应用安装包（受授权校验保护） |
 | `GET` | `/api/apps/:id/icon` | 应用图标 |
+| `GET` | `/api/url-meta?url=` | 服务端抓取目标网页的 `title` / `description` / `iconUrl` / `siteName`（仅限公网 http/https，含 SSRF 防护） |
 | `POST` | `/api/sync/push` | 批量推送变更信封（需登录） |
 | `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
 | `GET/POST/PATCH/DELETE` | `/api/admin/users...` | 管理员用户管理 |

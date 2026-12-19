@@ -10,6 +10,7 @@ import {
   authServiceAvailable,
   currentUser,
   fetchCloudApps,
+  fetchUrlMeta,
   type CloudApp,
   type CloudAppVisibility,
 } from '../core/api.js'
@@ -71,14 +72,106 @@ const webAppIconUrl = ref('')
 const webAppError = ref<string | null>(null)
 const addingWebApp = ref(false)
 
+const fetchingMeta = ref(false)
+const metaError = ref<string | null>(null)
+const metaHint = ref<string | null>(null)
+let lastFetchedMetaUrl = ''
+let metaRequestSeq = 0
+const lastAutoMeta = ref({ name: '', description: '', iconUrl: '' })
+
 function openWebAppModal() {
   webAppError.value = null
+  metaError.value = null
+  metaHint.value = null
+  lastFetchedMetaUrl = ''
   showWebAppModal.value = true
 }
 
 function closeWebAppModal() {
   if (addingWebApp.value) return
   showWebAppModal.value = false
+}
+
+function handleWebAppUrlInput() {
+  metaError.value = null
+  metaHint.value = null
+}
+
+function handleWebAppUrlBlur(event: FocusEvent) {
+  const nextTarget = event.relatedTarget as HTMLElement | null
+  if (nextTarget?.id === 'btn-fetch-web-app-meta') return
+  void handleFetchUrlMeta(false)
+}
+
+async function handleFetchUrlMeta(force: boolean) {
+  const raw = webAppUrl.value.trim()
+  if (!raw) {
+    if (force) metaError.value = '请先输入应用网址'
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    if (force) metaError.value = '请输入有效的 http/https 网址'
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    if (force) metaError.value = '仅支持 http 或 https 网址'
+    return
+  }
+  const targetKey = parsed.toString()
+  if (!force && lastFetchedMetaUrl === targetKey) return
+
+  const seq = ++metaRequestSeq
+  fetchingMeta.value = true
+  metaError.value = null
+  metaHint.value = null
+  try {
+    const meta = await fetchUrlMeta(targetKey)
+    if (seq !== metaRequestSeq) return
+    lastFetchedMetaUrl = targetKey
+
+    const previousAuto = lastAutoMeta.value
+    const nextName = (meta.title || meta.siteName || '').trim()
+    const nextDescription = (meta.description || '').trim()
+    const nextIconUrl = (meta.iconUrl || '').trim()
+
+    if (nextName && (!webAppName.value.trim() || webAppName.value === previousAuto.name)) {
+      webAppName.value = nextName
+    }
+    if (
+      nextDescription &&
+      (!webAppDescription.value.trim() || webAppDescription.value === previousAuto.description)
+    ) {
+      webAppDescription.value = nextDescription
+    }
+    if (nextIconUrl && (!webAppIconUrl.value.trim() || webAppIconUrl.value === previousAuto.iconUrl)) {
+      webAppIconUrl.value = nextIconUrl
+    }
+    lastAutoMeta.value = {
+      name: nextName,
+      description: nextDescription,
+      iconUrl: nextIconUrl,
+    }
+
+    const fetchedParts = [
+      nextName ? '标题' : null,
+      nextDescription ? '描述' : null,
+      nextIconUrl ? '图标' : null,
+    ].filter(Boolean)
+    metaHint.value =
+      fetchedParts.length > 0
+        ? `已自动获取${fetchedParts.join('、')}，可继续修改`
+        : '页面未提供可用的标题/描述/图标，请手动填写'
+  } catch (err) {
+    if (seq !== metaRequestSeq) return
+    metaError.value = err instanceof Error ? err.message : '自动获取失败，请手动填写'
+  } finally {
+    if (seq === metaRequestSeq) {
+      fetchingMeta.value = false
+    }
+  }
 }
 
 async function handleAddWebApp() {
@@ -104,6 +197,10 @@ async function handleAddWebApp() {
     webAppName.value = ''
     webAppDescription.value = ''
     webAppIconUrl.value = ''
+    metaError.value = null
+    metaHint.value = null
+    lastFetchedMetaUrl = ''
+    lastAutoMeta.value = { name: '', description: '', iconUrl: '' }
     emit('installed', record)
   } catch (err) {
     webAppError.value = err instanceof Error ? err.message : '添加网址应用失败'
@@ -986,17 +1083,36 @@ onMounted(() => {
           </div>
 
           <form class="web-app-form" @submit.prevent="handleAddWebApp">
-            <label class="field">
-              <span class="field-label">应用网址 <span class="required">*</span></span>
-              <input
-                id="input-web-app-url"
-                v-model="webAppUrl"
-                type="url"
-                class="input"
-                placeholder="https://example.com/app/"
-                required
-              />
-            </label>
+            <div class="field">
+              <label class="field-label" for="input-web-app-url">
+                应用网址 <span class="required">*</span>
+              </label>
+              <div class="url-field-row">
+                <input
+                  id="input-web-app-url"
+                  v-model="webAppUrl"
+                  type="url"
+                  class="input"
+                  placeholder="https://example.com/app/"
+                  required
+                  @input="handleWebAppUrlInput"
+                  @blur="handleWebAppUrlBlur"
+                />
+                <button
+                  id="btn-fetch-web-app-meta"
+                  type="button"
+                  class="btn"
+                  :disabled="fetchingMeta || !webAppUrl.trim()"
+                  @click="handleFetchUrlMeta(true)"
+                >
+                  {{ fetchingMeta ? '获取中...' : '自动获取信息' }}
+                </button>
+              </div>
+              <p v-if="metaHint" class="meta-hint">{{ metaHint }}</p>
+              <p v-if="metaError" class="meta-warn">
+                自动获取失败：{{ metaError }}（可手动填写下方信息）
+              </p>
+            </div>
 
             <div class="field-row">
               <label class="field">
@@ -1143,6 +1259,34 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.url-field-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.url-field-row .input {
+  flex: 1;
+  min-width: min(100%, 240px);
+}
+
+.url-field-row .btn {
+  flex-shrink: 0;
+}
+
+.meta-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--success);
+}
+
+.meta-warn {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--warning);
 }
 
 .required {
@@ -1575,6 +1719,11 @@ onMounted(() => {
 
   .field-row {
     flex-direction: column;
+  }
+
+  .url-field-row .btn {
+    flex: 1;
+    height: 38px;
   }
 
   .web-app-actions .btn {

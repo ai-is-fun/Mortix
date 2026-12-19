@@ -42,6 +42,7 @@ import {
   handleAdminUpdateSettings,
   handlePublicAuthConfig,
 } from './settings.js'
+import { handleUrlMeta } from './url-meta.js'
 
 function decodeParam(value: string): string {
   try {
@@ -82,6 +83,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (pathname === '/api/apps' && method === 'GET') {
     return handlePublicListApps(request, env)
+  }
+
+  if (pathname === '/api/url-meta' && method === 'GET') {
+    return handleUrlMeta(request)
   }
 
   const appManifestMatch = pathname.match(/^\/api\/apps\/([^/]+)\/mortix-manifest\.json$/)

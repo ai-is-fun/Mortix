@@ -171,3 +171,15 @@ export async function fetchCloudApps(): Promise<CloudApp[]> {
   authServiceAvailable.value = true
   return Array.isArray(data.apps) ? data.apps : []
 }
+
+export interface UrlMetaResult {
+  url: string
+  title: string | null
+  description: string | null
+  iconUrl: string | null
+  siteName?: string | null
+}
+
+export async function fetchUrlMeta(url: string): Promise<UrlMetaResult> {
+  return apiJson<UrlMetaResult>(`/api/url-meta?url=${encodeURIComponent(url)}`)
+}
