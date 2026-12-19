@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { getAppRouteBase } from '../core/base-url.js'
 import { formatBytes } from '../core/installer.js'
+import { guardAppOpen } from '../core/open-app.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -11,10 +12,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'open', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
+
+const appUrl = computed(() => getAppRouteBase(props.app.id))
 
 const iconSrc = computed(() => {
   const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
@@ -29,7 +31,7 @@ const isLocalZip = computed(
 
 <template>
   <article class="surface-card app-card" :data-app-id="app.id">
-    <div class="card-top" @click="emit('open', app)">
+    <a class="card-top" :href="appUrl" @click="guardAppOpen">
       <AppIcon
         :src="iconSrc"
         :name="app.manifest.name"
@@ -43,7 +45,7 @@ const isLocalZip = computed(
         </div>
         <p class="card-desc">{{ app.manifest.description }}</p>
       </div>
-    </div>
+    </a>
 
     <div class="card-stats">
       <span class="badge badge-success">已离线缓存</span>
@@ -53,14 +55,14 @@ const isLocalZip = computed(
     </div>
 
     <div class="card-actions">
-      <button
+      <a
         :id="`btn-open-${app.id}`"
-        type="button"
         class="btn btn-primary btn-sm open-btn"
-        @click="emit('open', app)"
+        :href="appUrl"
+        @click="guardAppOpen"
       >
         打开应用
-      </button>
+      </a>
       <button
         :id="`btn-update-${app.id}`"
         type="button"
@@ -104,6 +106,8 @@ const isLocalZip = computed(
   gap: 14px;
   align-items: flex-start;
   cursor: pointer;
+  color: inherit;
+  text-decoration: none;
 }
 
 .card-meta {

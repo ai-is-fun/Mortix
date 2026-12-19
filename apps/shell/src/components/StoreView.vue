@@ -13,7 +13,7 @@ import {
   type CloudApp,
   type CloudAppVisibility,
 } from '../core/api.js'
-import { withBase } from '../core/base-url.js'
+import { getAppRouteBase, withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
   fetchManifestPreview,
@@ -24,6 +24,7 @@ import {
   type InstallProgress,
   type ManifestPreview,
 } from '../core/installer.js'
+import { guardAppOpen } from '../core/open-app.js'
 import { fetchRegistryIndex, normalizeRegistryUrl } from '../core/registry.js'
 import { pushToast } from '../core/toasts.js'
 import AppIcon from './AppIcon.vue'
@@ -35,7 +36,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'installed', app: InstalledAppRecord): void
-  (e: 'open', app: InstalledAppRecord): void
   (e: 'registriesChanged'): void
 }>()
 
@@ -203,11 +203,6 @@ function handleCloudInstall(app: CloudApp) {
     return
   }
   void handleInstallFromUrl(app.packageUrl, `cloud:${app.id}`)
-}
-
-function openCloudInstalledApp(app: CloudApp) {
-  const existing = installedMap.value.get(app.id)
-  if (existing) emit('open', existing)
 }
 
 // Registry store state
@@ -443,11 +438,6 @@ function getEntryState(entry: RegistryAppEntry): 'install' | 'update' | 'install
   return 'installed'
 }
 
-function openInstalledEntry(entry: RegistryAppEntry) {
-  const existing = installedMap.value.get(entry.id)
-  if (existing) emit('open', existing)
-}
-
 watch(currentUser, () => {
   if (!hydrateCloudAppsCache()) {
     cloudApps.value = []
@@ -560,15 +550,15 @@ onMounted(() => {
             </div>
 
             <div class="store-app-cta">
-              <button
+              <a
                 v-if="getCloudAppState(app) !== 'install'"
                 :id="`btn-cloud-open-${app.id}`"
-                type="button"
                 class="btn btn-sm"
-                @click="openCloudInstalledApp(app)"
+                :href="getAppRouteBase(app.id)"
+                @click="guardAppOpen"
               >
                 打开
-              </button>
+              </a>
               <button
                 v-if="getCloudAppState(app) !== 'installed'"
                 :id="`btn-cloud-install-${app.id}`"
@@ -701,15 +691,15 @@ onMounted(() => {
               </div>
 
               <div class="store-app-cta">
-                <button
+                <a
                   v-if="getEntryState(entry) !== 'install'"
                   :id="`btn-store-open-${entry.id}`"
-                  type="button"
                   class="btn btn-sm"
-                  @click="openInstalledEntry(entry)"
+                  :href="getAppRouteBase(entry.id)"
+                  @click="guardAppOpen"
                 >
                   打开
-                </button>
+                </a>
                 <button
                   v-if="getEntryState(entry) !== 'installed'"
                   :id="`btn-store-install-${entry.id}`"

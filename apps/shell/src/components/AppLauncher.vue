@@ -12,7 +12,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'open', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'goStore'): void
@@ -76,7 +75,6 @@ const filteredApps = computed(() => {
         :key="app.id"
         :app="app"
         :checking-update="checkingAppId === app.id"
-        @open="emit('open', $event)"
         @check-update="emit('checkUpdate', $event)"
         @uninstall="emit('uninstall', $event)"
       />

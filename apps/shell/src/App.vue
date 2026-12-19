@@ -340,7 +340,6 @@ onBeforeUnmount(() => {
           v-if="myTab === 'launcher'"
           :apps="installedApps"
           :checking-app-id="checkingAppId"
-          @open="openApp"
           @check-update="handleCheckUpdate"
           @uninstall="uninstallTarget = $event"
           @go-store="handleTabChange('store')"
@@ -351,7 +350,6 @@ onBeforeUnmount(() => {
           :installed-apps="installedApps"
           :registries="registries"
           @installed="handleAppInstalled"
-          @open="openApp"
           @registries-changed="reloadRegistries"
         />
       </template>
