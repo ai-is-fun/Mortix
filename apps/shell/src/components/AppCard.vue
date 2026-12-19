@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { getAppRouteBase } from '../core/base-url.js'
 import { formatBytes } from '../core/installer.js'
-import { guardAppOpen } from '../core/open-app.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -12,11 +11,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'open', app: InstalledAppRecord): void
+  (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
-
-const appUrl = computed(() => getAppRouteBase(props.app.id))
 
 const iconSrc = computed(() => {
   const first = props.app.manifest.icons[0]?.src ?? props.app.generatedIcons?.icon192
@@ -31,7 +30,7 @@ const isLocalZip = computed(
 
 <template>
   <article class="surface-card app-card" :data-app-id="app.id">
-    <a class="card-top" :href="appUrl" @click="guardAppOpen">
+    <div class="card-top" @click="emit('open', app)">
       <AppIcon
         :src="iconSrc"
         :name="app.manifest.name"
@@ -45,7 +44,7 @@ const isLocalZip = computed(
         </div>
         <p class="card-desc">{{ app.manifest.description }}</p>
       </div>
-    </a>
+    </div>
 
     <div class="card-stats">
       <span class="badge badge-success">已离线缓存</span>
@@ -55,14 +54,22 @@ const isLocalZip = computed(
     </div>
 
     <div class="card-actions">
-      <a
+      <button
         :id="`btn-open-${app.id}`"
+        type="button"
         class="btn btn-primary btn-sm open-btn"
-        :href="appUrl"
-        @click="guardAppOpen"
+        @click="emit('open', app)"
       >
         打开应用
-      </a>
+      </button>
+      <button
+        :id="`btn-desktop-${app.id}`"
+        type="button"
+        class="btn btn-sm"
+        @click="emit('installDesktop', app)"
+      >
+        安装到桌面
+      </button>
       <button
         :id="`btn-update-${app.id}`"
         type="button"
@@ -106,8 +113,6 @@ const isLocalZip = computed(
   gap: 14px;
   align-items: flex-start;
   cursor: pointer;
-  color: inherit;
-  text-decoration: none;
 }
 
 .card-meta {

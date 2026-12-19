@@ -8,13 +8,13 @@ import {
   refreshAuthConfig,
 } from './core/api.js'
 import { route, navigateTo } from './core/router.js'
-import { getAppRouteBase } from './core/base-url.js'
 import {
   listInstalledApps,
   listRegistries,
   pruneLegacyRegistries,
   type RegistryRecord,
 } from './core/db.js'
+import { createHostBridge } from './core/host-bridge.js'
 import {
   checkAppUpdate,
   installOrUpdateApp,
@@ -23,11 +23,13 @@ import {
 } from './core/installer.js'
 import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
 import { flushAllAppOutbox } from './core/sync.js'
-import { initTheme, setThemeMode, themeMode } from './core/theme.js'
+import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
 import type { PreparedZipPackage } from './core/zip.js'
 import AppLauncher from './components/AppLauncher.vue'
+import AppViewport from './components/AppViewport.vue'
 import AuthModal from './components/AuthModal.vue'
+import InstallGuideModal from './components/InstallGuideModal.vue'
 import LandingPage from './components/LandingPage.vue'
 import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
 import StoreView from './components/StoreView.vue'
@@ -47,7 +49,9 @@ interface PendingAppUpdate {
 const myTab = ref<'launcher' | 'store'>('launcher')
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
+const activeApp = ref<InstalledAppRecord | null>(null)
 
+const installGuideApp = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
 const uninstalling = ref(false)
 const checkingAppId = ref<string | null>(null)
@@ -67,12 +71,32 @@ const mainClass = computed(() => ({
   'shell-main-landing': route.value === 'home',
 }))
 
+const hostBridge = createHostBridge({
+  onToast: (message, variant) => pushToast(message, variant),
+  getTheme: () => resolvedTheme.value,
+})
+
 async function reloadApps() {
   installedApps.value = await listInstalledApps()
+  if (activeApp.value) {
+    const refreshed = installedApps.value.find((a) => a.id === activeApp.value?.id) ?? null
+    activeApp.value = refreshed
+  }
 }
 
 async function reloadRegistries() {
   registries.value = await listRegistries()
+}
+
+function syncUrlWithApp(appId: string | null) {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  if (appId) {
+    url.searchParams.set('app', appId)
+  } else {
+    url.searchParams.delete('app')
+  }
+  window.history.replaceState({}, '', url.toString())
 }
 
 async function openApp(app: InstalledAppRecord) {
@@ -85,7 +109,18 @@ async function openApp(app: InstalledAppRecord) {
     pushToast(runtimeCapabilities.value.message, 'error', 5500)
     return
   }
-  window.location.assign(getAppRouteBase(app.id))
+  activeApp.value = app
+  syncUrlWithApp(app.id)
+}
+
+function closeActiveApp() {
+  hostBridge.attach(null, null)
+  activeApp.value = null
+  syncUrlWithApp(null)
+}
+
+function handleIframeReady(iframe: HTMLIFrameElement | null) {
+  hostBridge.attach(iframe, activeApp.value)
 }
 
 async function handleAppInstalled(record: InstalledAppRecord) {
@@ -160,6 +195,9 @@ async function confirmUninstall(clearData: boolean) {
   if (!target || uninstalling.value) return
   uninstalling.value = true
   try {
+    if (activeApp.value?.id === target.id) {
+      closeActiveApp()
+    }
     await uninstallApp(target.id, { clearData })
     await reloadApps()
     pushToast(
@@ -253,7 +291,7 @@ function handleResumeSync() {
 onMounted(async () => {
   updateDocumentTitle(route.value)
   void initPwa()
-  void initTheme()
+  void initTheme((theme) => hostBridge.notifyThemeChange(theme))
   try {
     registries.value = await pruneLegacyRegistries()
     await reloadApps()
@@ -286,11 +324,14 @@ onMounted(async () => {
     const found = installedApps.value.find((a) => a.id === requestedAppId)
     if (found) {
       await openApp(found)
+    } else {
+      syncUrlWithApp(null)
     }
   }
 })
 
 onBeforeUnmount(() => {
+  hostBridge.destroy()
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)
     window.removeEventListener('focus', handleResumeSync)
@@ -299,7 +340,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell-layout">
+  <AppViewport
+    v-if="activeApp"
+    :app="activeApp"
+    :all-apps="installedApps"
+    @back="closeActiveApp"
+    @switch-app="openApp"
+    @install-desktop="installGuideApp = $event"
+    @uninstall="uninstallTarget = $event"
+    @iframe-ready="handleIframeReady"
+  />
+
+  <div v-else class="shell-layout">
     <TopBar
       :active-tab="topbarActiveTab"
       :installed-count="installedApps.length"
@@ -340,6 +392,8 @@ onBeforeUnmount(() => {
           v-if="myTab === 'launcher'"
           :apps="installedApps"
           :checking-app-id="checkingAppId"
+          @open="openApp"
+          @install-desktop="installGuideApp = $event"
           @check-update="handleCheckUpdate"
           @uninstall="uninstallTarget = $event"
           @go-store="handleTabChange('store')"
@@ -350,6 +404,7 @@ onBeforeUnmount(() => {
           :installed-apps="installedApps"
           :registries="registries"
           @installed="handleAppInstalled"
+          @open="openApp"
           @registries-changed="reloadRegistries"
         />
       </template>
@@ -367,6 +422,12 @@ onBeforeUnmount(() => {
       v-if="showAuthModal"
       @close="showAuthModal = false"
       @authenticated="handleAuthenticated"
+    />
+
+    <InstallGuideModal
+      v-if="installGuideApp"
+      :app="installGuideApp"
+      @close="installGuideApp = null"
     />
 
     <UninstallModal
