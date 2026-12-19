@@ -107,18 +107,25 @@ async function reloadRegistries() {
   registries.value = await listRegistries()
 }
 
-function syncUrlWithApp(appId: string | null) {
-  if (typeof window === 'undefined') return
+function syncUrlWithApp(appId: string | null, mode: 'push' | 'replace' | 'none' = 'replace') {
+  if (typeof window === 'undefined' || mode === 'none') return
   const url = new URL(window.location.href)
   if (appId) {
     url.searchParams.set('app', appId)
   } else {
     url.searchParams.delete('app')
   }
-  window.history.replaceState({}, '', url.toString())
+  if (mode === 'push') {
+    window.history.pushState({}, '', url.toString())
+  } else {
+    window.history.replaceState({}, '', url.toString())
+  }
 }
 
-async function openApp(app: InstalledAppRecord) {
+async function openApp(
+  app: InstalledAppRecord,
+  options?: { history?: 'push' | 'replace' | 'none' },
+) {
   if (!isIframeApp(app)) {
     if (!runtimeCapabilities.value.ok) {
       pushToast(runtimeCapabilities.value.message, 'error', 5500)
@@ -130,8 +137,9 @@ async function openApp(app: InstalledAppRecord) {
       return
     }
   }
+  const historyMode = options?.history ?? (activeApp.value ? 'replace' : 'push')
   activeApp.value = app
-  syncUrlWithApp(app.id)
+  syncUrlWithApp(app.id, historyMode)
   void maybeAutoUpdateOpenedApp(app)
 }
 
@@ -139,6 +147,31 @@ function closeActiveApp() {
   hostBridge.attach(null, null)
   activeApp.value = null
   syncUrlWithApp(null)
+}
+
+function handlePopState() {
+  if (typeof window === 'undefined') return
+  const requestedAppId =
+    route.value === 'my' ? new URLSearchParams(window.location.search).get('app') : null
+  if (!requestedAppId) {
+    if (activeApp.value) {
+      hostBridge.attach(null, null)
+      activeApp.value = null
+    }
+    return
+  }
+  if (activeApp.value?.id === requestedAppId) return
+  const found = installedApps.value.find((a) => a.id === requestedAppId)
+  if (found) {
+    hostBridge.attach(null, null)
+    activeApp.value = found
+  } else {
+    syncUrlWithApp(null, 'replace')
+    if (activeApp.value) {
+      hostBridge.attach(null, null)
+      activeApp.value = null
+    }
+  }
 }
 
 function handleIframeReady(iframe: HTMLIFrameElement | null) {
@@ -499,6 +532,7 @@ onMounted(async () => {
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleResumeSync)
     window.addEventListener('focus', handleResumeSync)
+    window.addEventListener('popstate', handlePopState)
   }
 
   if (route.value === 'my') {
@@ -512,7 +546,7 @@ onMounted(async () => {
   if (requestedAppId) {
     const found = installedApps.value.find((a) => a.id === requestedAppId)
     if (found) {
-      await openApp(found)
+      await openApp(found, { history: 'none' })
     } else {
       syncUrlWithApp(null)
     }
@@ -524,6 +558,7 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)
     window.removeEventListener('focus', handleResumeSync)
+    window.removeEventListener('popstate', handlePopState)
   }
 })
 </script>
