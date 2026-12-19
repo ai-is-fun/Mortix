@@ -12,7 +12,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
-  (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
@@ -61,14 +60,6 @@ const isLocalZip = computed(
         @click="emit('open', app)"
       >
         打开应用
-      </button>
-      <button
-        :id="`btn-desktop-${app.id}`"
-        type="button"
-        class="btn btn-sm"
-        @click="emit('installDesktop', app)"
-      >
-        安装到桌面
       </button>
       <button
         :id="`btn-update-${app.id}`"

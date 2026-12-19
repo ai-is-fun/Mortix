@@ -13,7 +13,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
-  (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'goStore'): void
@@ -39,7 +38,7 @@ const filteredApps = computed(() => {
       <div>
         <h1 class="page-title">我的应用</h1>
         <p class="page-subtitle">
-          所有已安装应用均已本地离线缓存，可在容器内直接运行或单独安装到电脑与手机桌面。
+          所有已安装应用均已本地离线缓存，点击即可进入独立页面运行。
         </p>
       </div>
       <div v-if="apps.length >= 2" class="header-tools">
@@ -78,7 +77,6 @@ const filteredApps = computed(() => {
         :app="app"
         :checking-update="checkingAppId === app.id"
         @open="emit('open', $event)"
-        @install-desktop="emit('installDesktop', $event)"
         @check-update="emit('checkUpdate', $event)"
         @uninstall="emit('uninstall', $event)"
       />
