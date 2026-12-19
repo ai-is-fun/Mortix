@@ -213,6 +213,25 @@ function fallbackShellEntry(relPath: string): string {
   return ''
 }
 
+function normalizeShellCacheRel(relPath: string): string {
+  if (relPath === 'my') return 'my/'
+  if (relPath === 'admin') return 'admin/'
+  return relPath
+}
+
+function isShellPagePath(relPath: string): boolean {
+  return (
+    relPath === '' ||
+    relPath === 'index.html' ||
+    relPath === 'my' ||
+    relPath === 'my/' ||
+    relPath === 'my/index.html' ||
+    relPath === 'admin' ||
+    relPath === 'admin/' ||
+    relPath === 'admin/index.html'
+  )
+}
+
 async function cacheShellPage(cache: Cache, relPath: string, response: Response): Promise<void> {
   const clean = await toCleanResponse(response)
   if (relPath === '' || relPath === 'index.html') {
@@ -240,7 +259,42 @@ async function cacheShellPage(cache: Cache, relPath: string, response: Response)
   await cache.put(scopeResolve(relPath), clean)
 }
 
-async function handleShellRequest(request: Request, relPath: string): Promise<Response> {
+async function revalidateShellPage(
+  cache: Cache,
+  relPath: string,
+  request: Request,
+): Promise<void> {
+  try {
+    const networkRes = await fetch(request)
+    if (networkRes.ok) {
+      await cacheShellPage(cache, normalizeShellCacheRel(relPath), networkRes.clone())
+    }
+  } catch {
+    // 离线或请求失败时保留已有离线缓存
+  }
+}
+
+async function revalidateShellResource(
+  cache: Cache,
+  relPath: string,
+  request: Request,
+): Promise<void> {
+  try {
+    const networkRes = await fetch(request)
+    if (networkRes.ok) {
+      const clean = await toCleanResponse(networkRes.clone())
+      await cache.put(scopeResolve(relPath), clean)
+    }
+  } catch {
+    // 离线或请求失败时保留已有缓存
+  }
+}
+
+async function handleShellRequest(
+  request: Request,
+  relPath: string,
+  onBackgroundTask?: (task: Promise<void>) => void,
+): Promise<Response> {
   // Dev mode: network-first with fallback
   if (PRECACHE_RELS.length === 0) {
     try {
@@ -272,27 +326,38 @@ async function handleShellRequest(request: Request, relPath: string): Promise<Re
     return networkRes
   }
 
-  // SPA routes (/、/my/、/admin/): network-first with per-route offline precache fallback
-  try {
+  // 内置示例应用商店静态资源（/store/*）：缓存优先 + 后台更新
+  if (relPath.startsWith('store/')) {
+    const cacheUrl = scopeResolve(relPath)
+    const cached = await cache.match(cacheUrl)
+    if (cached) {
+      onBackgroundTask?.(revalidateShellResource(cache, relPath, request))
+      return toCleanResponse(cached)
+    }
     const networkRes = await fetch(request)
     if (networkRes.ok) {
-      if (
-        relPath === '' ||
-        relPath === 'index.html' ||
-        relPath === 'my' ||
-        relPath === 'my/' ||
-        relPath === 'my/index.html' ||
-        relPath === 'admin' ||
-        relPath === 'admin/' ||
-        relPath === 'admin/index.html'
-      ) {
-        await cacheShellPage(cache, relPath === 'my' ? 'my/' : relPath === 'admin' ? 'admin/' : relPath, networkRes.clone())
-      }
+      const clean = await toCleanResponse(networkRes.clone())
+      await cache.put(cacheUrl, clean)
+    }
+    return networkRes
+  }
+
+  const normalizedRel = normalizeShellCacheRel(relPath)
+
+  // SPA routes (/、/my/、/admin/)：缓存优先立即返回，并在后台静默刷新
+  const cached = await cache.match(scopeResolve(normalizedRel))
+  if (cached) {
+    onBackgroundTask?.(revalidateShellPage(cache, relPath, request))
+    return toCleanResponse(cached)
+  }
+
+  try {
+    const networkRes = await fetch(request)
+    if (networkRes.ok && isShellPagePath(relPath)) {
+      await cacheShellPage(cache, normalizedRel, networkRes.clone())
     }
     return networkRes
   } catch {
-    const directMatch = await cache.match(scopeResolve(relPath))
-    if (directMatch) return toCleanResponse(directMatch)
     if (
       request.mode === 'navigate' ||
       relPath === '' ||
@@ -337,5 +402,15 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
     return
   }
 
-  event.respondWith(handleShellRequest(request, relPath))
+  const backgroundTasks: Promise<void>[] = []
+  const responsePromise = handleShellRequest(request, relPath, (task) => {
+    backgroundTasks.push(task)
+  })
+  event.respondWith(responsePromise)
+  event.waitUntil(
+    responsePromise
+      .then(() => Promise.all(backgroundTasks))
+      .then(() => undefined)
+      .catch(() => undefined),
+  )
 })

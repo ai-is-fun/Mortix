@@ -290,8 +290,8 @@ function handleResumeSync() {
 
 onMounted(async () => {
   updateDocumentTitle(route.value)
-  await initTheme((theme) => hostBridge.notifyThemeChange(theme))
-  await initPwa()
+  void initPwa()
+  void initTheme((theme) => hostBridge.notifyThemeChange(theme))
   try {
     registries.value = await pruneLegacyRegistries()
     await reloadApps()

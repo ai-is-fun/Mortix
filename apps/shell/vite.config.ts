@@ -10,23 +10,19 @@ import pkg from './package.json'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
 
-async function collectPrecacheFiles(dir: string, baseDir: string, acc: string[] = []): Promise<string[]> {
+async function collectDistFiles(dir: string, baseDir: string, acc: string[] = []): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
     const rel = path.relative(baseDir, full).split(path.sep).join('/')
     if (entry.isDirectory()) {
-      if (rel === 'store' || rel.startsWith('store/')) {
-        continue
-      }
-      await collectPrecacheFiles(full, baseDir, acc)
+      await collectDistFiles(full, baseDir, acc)
     } else if (entry.isFile()) {
       if (
         rel === 'sw.js' ||
         rel === '_headers' ||
         rel === '_redirects' ||
         rel === '404.html' ||
-        rel.startsWith('store/') ||
         rel.endsWith('.map')
       ) {
         continue
@@ -185,7 +181,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         await fs.writeFile(path.join(dir, 'index.html'), nestedHtml, 'utf8')
       }
 
-      const files = (await collectPrecacheFiles(outDir, outDir)).sort()
+      const files = (await collectDistFiles(outDir, outDir)).sort()
       const precacheUrls = Array.from(
         new Set([
           '',
@@ -195,7 +191,8 @@ function mortixShellSwPlugin(buildId: string): Plugin {
             (rel) =>
               rel !== 'index.html' &&
               rel !== 'my/index.html' &&
-              rel !== 'admin/index.html',
+              rel !== 'admin/index.html' &&
+              !rel.startsWith('store/'),
           ),
         ]),
       )

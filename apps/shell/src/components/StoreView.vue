@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { InstalledAppRecord, MortixRegistryIndex, RegistryAppEntry } from '@mortix/sdk'
+import {
+  validateRegistryIndex,
+  type InstalledAppRecord,
+  type MortixRegistryIndex,
+  type RegistryAppEntry,
+} from '@mortix/sdk'
 import {
   authServiceAvailable,
   currentUser,
@@ -8,6 +13,7 @@ import {
   type CloudApp,
   type CloudAppVisibility,
 } from '../core/api.js'
+import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import {
   fetchManifestPreview,
@@ -57,22 +63,125 @@ function closeManualInstall() {
 
 // Cloud management-center app catalog state
 const cloudApps = ref<CloudApp[]>([])
+const builtinApps = ref<CloudApp[]>([])
 const cloudLoading = ref(false)
 const cloudError = ref<string | null>(null)
 const cloudLoaded = ref(false)
+const CLOUD_APPS_CACHE_KEY = 'mortix-cloud-apps-cache-v1'
+
+interface CloudAppsCache {
+  userId: string | null
+  apps: CloudApp[]
+  cachedAt: number
+}
+
+function readCloudAppsCache(): CloudAppsCache | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(CLOUD_APPS_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<CloudAppsCache>
+    if (!Array.isArray(parsed.apps)) return null
+    return {
+      userId: typeof parsed.userId === 'string' ? parsed.userId : null,
+      apps: parsed.apps as CloudApp[],
+      cachedAt: typeof parsed.cachedAt === 'number' ? parsed.cachedAt : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeCloudAppsCache(apps: CloudApp[]): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const payload: CloudAppsCache = {
+      userId: currentUser.value?.id ?? null,
+      apps,
+      cachedAt: Date.now(),
+    }
+    localStorage.setItem(CLOUD_APPS_CACHE_KEY, JSON.stringify(payload))
+  } catch {
+    // ignore restricted storage access / quota errors
+  }
+}
+
+function hydrateCloudAppsCache(): boolean {
+  const cached = readCloudAppsCache()
+  if (!cached) return false
+  if (cached.userId !== (currentUser.value?.id ?? null)) return false
+  cloudApps.value = cached.apps
+  cloudLoaded.value = true
+  return true
+}
+
+let cloudRequestSeq = 0
 
 async function reloadCloudApps() {
-  if (cloudLoading.value) return
+  const seq = ++cloudRequestSeq
   cloudLoading.value = true
   cloudError.value = null
   try {
-    cloudApps.value = await fetchCloudApps()
+    const apps = await fetchCloudApps()
+    if (seq !== cloudRequestSeq) return
+    cloudApps.value = apps
     cloudLoaded.value = true
+    writeCloudAppsCache(apps)
   } catch (err) {
+    if (seq !== cloudRequestSeq) return
     cloudError.value = err instanceof Error ? err.message : '加载应用中心失败'
   } finally {
-    cloudLoading.value = false
+    if (seq === cloudRequestSeq) {
+      cloudLoading.value = false
+      cloudLoaded.value = true
+    }
   }
+}
+
+function builtinEntryToCloudApp(entry: RegistryAppEntry): CloudApp {
+  return {
+    id: entry.id,
+    name: entry.name,
+    shortName: entry.shortName,
+    version: entry.version,
+    description: entry.description,
+    author: entry.author,
+    themeColor: entry.themeColor,
+    visibility: 'public',
+    tags: entry.tags ?? [],
+    iconUrl: entry.iconUrl ?? null,
+    manifestUrl: entry.manifestUrl,
+    packageUrl: entry.packageUrl ?? entry.manifestUrl,
+    packageSize: entry.packageSize ?? 0,
+    createdAt: 0,
+    updatedAt: 0,
+    publishedAt: 0,
+    access: { canSee: true, canInstall: true, granted: true, grantRequired: false },
+    builtin: true,
+  }
+}
+
+async function reloadBuiltinApps() {
+  try {
+    const url = new URL(withBase('store/registry.json'), window.location.origin).toString()
+    const res = await fetch(url)
+    if (!res.ok) return
+    const raw = (await res.json()) as unknown
+    const index = validateRegistryIndex(raw, url)
+    builtinApps.value = index.apps.map(builtinEntryToCloudApp)
+  } catch {
+    // 内置应用目录不可用时静默保留已有状态，不影响管理中心应用展示
+  }
+}
+
+const catalogApps = computed<CloudApp[]>(() => {
+  const cloudIds = new Set(cloudApps.value.map((app) => app.id))
+  return [...cloudApps.value, ...builtinApps.value.filter((app) => !cloudIds.has(app.id))]
+})
+
+function handleRefreshCatalog() {
+  void reloadCloudApps()
+  void reloadBuiltinApps()
 }
 
 function getCloudAppState(app: CloudApp): 'install' | 'update' | 'installed' {
@@ -340,12 +449,18 @@ function openInstalledEntry(entry: RegistryAppEntry) {
 }
 
 watch(currentUser, () => {
+  if (!hydrateCloudAppsCache()) {
+    cloudApps.value = []
+    cloudLoaded.value = false
+  }
   void reloadCloudApps()
 })
 
 onMounted(() => {
+  hydrateCloudAppsCache()
   void refreshAllRegistries()
   void reloadCloudApps()
+  void reloadBuiltinApps()
 })
 </script>
 
@@ -389,7 +504,7 @@ onMounted(() => {
             type="button"
             class="btn btn-sm"
             :disabled="cloudLoading"
-            @click="reloadCloudApps"
+            @click="handleRefreshCatalog"
           >
             {{ cloudLoading ? '加载中...' : '刷新应用中心' }}
           </button>
@@ -405,13 +520,13 @@ onMounted(() => {
 
       <div v-if="cloudLoading && !cloudLoaded" class="loading-text">正在加载应用中心...</div>
 
-      <div v-else-if="cloudApps.length === 0 && cloudLoaded" class="cloud-empty">
+      <div v-else-if="catalogApps.length === 0 && cloudLoaded" class="cloud-empty">
         应用中心暂无可见应用。管理员可在管理中心上传应用。
       </div>
 
-      <div v-else-if="cloudApps.length > 0" class="store-grid">
+      <div v-else-if="catalogApps.length > 0" class="store-grid">
         <article
-          v-for="app in cloudApps"
+          v-for="app in catalogApps"
           :key="app.id"
           class="store-app-card cloud-app-card"
           :data-cloud-app-id="app.id"
@@ -427,8 +542,11 @@ onMounted(() => {
               <div class="store-title-row">
                 <h3 class="store-app-title">{{ app.name }}</h3>
                 <span class="version-pill">v{{ app.version }}</span>
-                <span class="visibility-badge" :class="`visibility-${app.visibility}`">
-                  {{ visibilityLabel(app.visibility) }}
+                <span
+                  class="visibility-badge"
+                  :class="app.builtin ? 'visibility-builtin' : `visibility-${app.visibility}`"
+                >
+                  {{ app.builtin ? '内置' : visibilityLabel(app.visibility) }}
                 </span>
               </div>
               <p class="store-app-desc">{{ app.description || '暂无描述' }}</p>
@@ -547,7 +665,12 @@ onMounted(() => {
           {{ loadedRegistries[reg.url]?.error }}
         </p>
 
-        <div v-if="loadedRegistries[reg.url]?.loading" class="loading-text">正在加载商店应用列表...</div>
+        <div
+          v-if="loadedRegistries[reg.url]?.loading && !loadedRegistries[reg.url]?.index"
+          class="loading-text"
+        >
+          正在加载商店应用列表...
+        </div>
 
         <div v-else-if="loadedRegistries[reg.url]?.index?.apps.length" class="store-grid">
           <article
@@ -1179,6 +1302,12 @@ onMounted(() => {
   color: var(--success);
   background: var(--success-soft);
   border-color: color-mix(in srgb, var(--success) 30%, var(--border));
+}
+
+.visibility-builtin {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
 }
 
 .visibility-protected {

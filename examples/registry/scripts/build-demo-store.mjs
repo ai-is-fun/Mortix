@@ -6,7 +6,9 @@ import zlib from 'node:zlib'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const registryRoot = path.resolve(__dirname, '..')
 const examplesRoot = path.resolve(registryRoot, '..')
+const repoRoot = path.resolve(examplesRoot, '..')
 const outDir = path.join(registryRoot, 'dist')
+const shellStoreDir = path.join(repoRoot, 'apps', 'shell', 'public', 'store')
 
 const SOURCES = [
   {
@@ -157,6 +159,8 @@ async function main() {
       themeColor: manifest.themeColor,
       tags: item.tags,
       manifestUrl: `./apps/${manifest.id}/mortix-manifest.json`,
+      packageUrl: `./apps/${manifest.id}.zip`,
+      packageSize: zipBuf.byteLength,
       iconUrl: primaryIcon ? `./apps/${manifest.id}/${primaryIcon}` : undefined,
     })
   }
@@ -175,7 +179,13 @@ async function main() {
     'utf8',
   )
 
-  console.log(`[Mortix Store] Built ${registryApps.length} apps (+ .zip packages) into ${outDir}`)
+  await fs.rm(shellStoreDir, { recursive: true, force: true })
+  await fs.mkdir(shellStoreDir, { recursive: true })
+  await fs.cp(outDir, shellStoreDir, { recursive: true })
+
+  console.log(
+    `[Mortix Store] Built ${registryApps.length} apps (+ .zip packages) into ${outDir} and ${shellStoreDir}`,
+  )
 }
 
 main().catch((err) => {

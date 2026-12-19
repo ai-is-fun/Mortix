@@ -30,6 +30,7 @@ export interface CloudApp {
   updatedAt: number
   publishedAt: number
   access: CloudAppAccess
+  builtin?: boolean
 }
 
 export class ApiError extends Error {

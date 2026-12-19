@@ -153,6 +153,7 @@ describe('validation utilities', () => {
             description: 'Notes',
             manifestUrl: './apps/quick-notes/mortix-manifest.json',
             packageUrl: './apps/quick-notes.zip#ignore',
+            packageSize: 1234,
             iconUrl: './apps/quick-notes/icons/icon-192.png',
             tags: ['效率', '笔记'],
           },
@@ -179,6 +180,7 @@ describe('validation utilities', () => {
       'http://localhost:4174/apps/quick-notes/mortix-manifest.json',
     )
     expect(registry.apps[0]?.packageUrl).toBe('http://localhost:4174/apps/quick-notes.zip')
+    expect(registry.apps[0]?.packageSize).toBe(1234)
     expect(registry.apps[0]?.iconUrl).toBe(
       'http://localhost:4174/apps/quick-notes/icons/icon-192.png',
     )

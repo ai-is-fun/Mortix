@@ -50,6 +50,7 @@ export interface RegistryAppEntry {
   iconUrl?: string
   manifestUrl: string
   packageUrl?: string
+  packageSize?: number
   tags?: string[]
   themeColor?: string
 }

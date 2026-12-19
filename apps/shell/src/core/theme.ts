@@ -55,6 +55,9 @@ export async function initTheme(onResolvedChange?: (theme: ResolvedTheme) => voi
     })
   }
 
+  // 先用本地缓存的主题尽快应用到页面，避免等待 IndexedDB 造成首屏闪烁
+  applyThemeToDocument(resolvedTheme.value)
+
   try {
     const persisted = await getSetting<ThemeMode>('theme')
     if (persisted === 'light' || persisted === 'dark' || persisted === 'system') {

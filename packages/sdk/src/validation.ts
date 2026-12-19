@@ -298,6 +298,13 @@ export function validateRegistryIndex(raw: unknown, registryUrl?: string): Morti
     if (resolvedPackageUrl) {
       result.packageUrl = resolvedPackageUrl
     }
+    if (
+      typeof entry.packageSize === 'number' &&
+      Number.isFinite(entry.packageSize) &&
+      entry.packageSize >= 0
+    ) {
+      result.packageSize = Math.round(entry.packageSize)
+    }
 
     if (typeof entry.shortName === 'string' && entry.shortName.trim()) {
       result.shortName = entry.shortName.trim()
