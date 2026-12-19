@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
+  createDeployToken,
   createUser,
+  deleteDeployToken,
   deleteUser,
   formatTime,
   listApps,
+  listDeployTokens,
   listUsers,
   replaceUserGrants,
   updateUser,
@@ -13,6 +16,7 @@ import {
   userRoleBadgeClass,
   userRoleLabel,
   type AdminApp,
+  type AdminDeployToken,
   type AdminUser,
   type UserRole,
   type UserStatus,
@@ -65,6 +69,15 @@ const grantsUser = ref<AdminUser | null>(null)
 const grantsSelection = ref<string[]>([])
 const savingGrants = ref(false)
 const grantsError = ref<string | null>(null)
+
+const tokensUser = ref<AdminUser | null>(null)
+const deployTokens = ref<AdminDeployToken[]>([])
+const tokensLoading = ref(false)
+const tokensError = ref<string | null>(null)
+const newTokenName = ref('')
+const creatingToken = ref(false)
+const createdSecret = ref<string | null>(null)
+const deletingTokenId = ref<string | null>(null)
 
 async function load() {
   loading.value = true
@@ -186,6 +199,82 @@ async function handleSaveGrants() {
   }
 }
 
+async function loadTokens(userId: string) {
+  tokensLoading.value = true
+  tokensError.value = null
+  try {
+    deployTokens.value = await listDeployTokens(userId)
+  } catch (err) {
+    tokensError.value = err instanceof Error ? err.message : '加载 Deploy Token 失败'
+  } finally {
+    tokensLoading.value = false
+  }
+}
+
+function openTokens(user: AdminUser) {
+  tokensUser.value = user
+  deployTokens.value = []
+  newTokenName.value = ''
+  createdSecret.value = null
+  tokensError.value = null
+  void loadTokens(user.id)
+}
+
+function closeTokens() {
+  if (creatingToken.value || deletingTokenId.value) return
+  tokensUser.value = null
+  createdSecret.value = null
+}
+
+async function handleCreateToken() {
+  const target = tokensUser.value
+  if (!target || creatingToken.value) return
+  tokensError.value = null
+  creatingToken.value = true
+  try {
+    const { token, secret } = await createDeployToken(target.id, newTokenName.value.trim())
+    deployTokens.value = [token, ...deployTokens.value]
+    createdSecret.value = secret
+    newTokenName.value = ''
+    emit('notify', `已为「${target.username}」创建 Deploy Token`, 'success')
+  } catch (err) {
+    tokensError.value = err instanceof Error ? err.message : '创建 Deploy Token 失败'
+  } finally {
+    creatingToken.value = false
+  }
+}
+
+async function handleDeleteToken(token: AdminDeployToken) {
+  const target = tokensUser.value
+  if (!target || deletingTokenId.value) return
+  const confirmed =
+    typeof window !== 'undefined'
+      ? window.confirm(`确定删除 Deploy Token「${token.name}」吗？删除后使用该 Token 的 CI 将立即失效。`)
+      : true
+  if (!confirmed) return
+  deletingTokenId.value = token.id
+  tokensError.value = null
+  try {
+    await deleteDeployToken(target.id, token.id)
+    deployTokens.value = deployTokens.value.filter((item) => item.id !== token.id)
+    emit('notify', `已删除 Deploy Token「${token.name}」`, 'success')
+  } catch (err) {
+    tokensError.value = err instanceof Error ? err.message : '删除 Deploy Token 失败'
+  } finally {
+    deletingTokenId.value = null
+  }
+}
+
+async function copyCreatedSecret() {
+  if (!createdSecret.value) return
+  try {
+    await navigator.clipboard.writeText(createdSecret.value)
+    emit('notify', '已复制 Deploy Token', 'success')
+  } catch {
+    emit('notify', '复制失败，请手动选择并复制 Token', 'error')
+  }
+}
+
 async function handleDelete(user: AdminUser) {
   if (deletingId.value) return
   const confirmed =
@@ -298,6 +387,9 @@ onMounted(() => {
                 <div class="action-row">
                   <button class="btn btn-sm" type="button" @click="openEdit(user)">编辑</button>
                   <button class="btn btn-sm" type="button" @click="openGrants(user)">授权</button>
+                  <button class="btn btn-sm" type="button" @click="openTokens(user)">
+                    Deploy Token
+                  </button>
                   <button class="btn btn-sm" type="button" @click="emit('view-sync', user.id)">
                     同步数据
                   </button>
@@ -475,6 +567,87 @@ onMounted(() => {
           </div>
         </div>
       </div>
+
+      <div v-if="tokensUser" class="modal-overlay" @click.self="closeTokens">
+        <div class="modal-card modal-wide">
+          <div class="modal-head">
+            <div>
+              <h2 class="modal-title">Deploy Token：{{ tokensUser.username }}</h2>
+              <p class="modal-sub">
+                Deploy Token 用于 GitHub Actions 等 CI 环境，通过
+                <code>Authorization: Bearer &lt;token&gt;</code> 调用
+                <code>POST /api/deploy/apps</code> 直接上传新应用或更新该用户创建的应用。Token
+                仅在创建时完整显示一次，请妥善保存。
+              </p>
+            </div>
+            <button class="btn btn-sm btn-ghost" type="button" :disabled="creatingToken" @click="closeTokens">
+              ✕
+            </button>
+          </div>
+          <div class="modal-body">
+            <div v-if="createdSecret" class="token-secret-box">
+              <div class="token-secret-head">
+                <strong>新 Token 已创建</strong>
+                <span class="muted">请立即复制，关闭后无法再次查看</span>
+              </div>
+              <div class="token-secret-row">
+                <input class="input token-secret-input" type="text" readonly :value="createdSecret" />
+                <button class="btn btn-sm btn-primary" type="button" @click="copyCreatedSecret">
+                  复制
+                </button>
+              </div>
+            </div>
+
+            <form class="token-create-row" @submit.prevent="handleCreateToken">
+              <input
+                v-model="newTokenName"
+                class="input"
+                type="text"
+                maxlength="64"
+                placeholder="Token 名称，例如 github-actions"
+                :disabled="creatingToken"
+              />
+              <button class="btn btn-primary" type="submit" :disabled="creatingToken">
+                {{ creatingToken ? '创建中...' : '+ 创建 Deploy Token' }}
+              </button>
+            </form>
+
+            <p v-if="tokensError" class="error-banner">{{ tokensError }}</p>
+            <p v-if="tokensLoading" class="muted">正在加载 Deploy Token...</p>
+            <p v-else-if="deployTokens.length === 0" class="muted">
+              该用户还没有 Deploy Token。
+            </p>
+            <div v-else class="token-list">
+              <div v-for="token in deployTokens" :key="token.id" class="token-item">
+                <div class="token-info">
+                  <strong>{{ token.name }}</strong>
+                  <code class="token-prefix">{{ token.tokenPrefix }}…</code>
+                  <span class="muted">
+                    创建于 {{ formatTime(token.createdAt) }} · 最近使用
+                    {{ formatTime(token.lastUsedAt) }}
+                  </span>
+                </div>
+                <button
+                  class="btn btn-sm btn-danger"
+                  type="button"
+                  :disabled="deletingTokenId === token.id"
+                  @click="handleDeleteToken(token)"
+                >
+                  {{ deletingTokenId === token.id ? '删除中...' : '删除' }}
+                </button>
+              </div>
+            </div>
+
+            <p class="field-hint">
+              CI 示例：<code>curl -X POST "$MORTIX_URL/api/deploy/apps" -H "Authorization: Bearer
+              $MORTIX_DEPLOY_TOKEN" -F "package=@app.zip"</code>
+            </p>
+            <div class="modal-foot">
+              <button class="btn" type="button" :disabled="creatingToken" @click="closeTokens">关闭</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </Teleport>
   </section>
 </template>
@@ -644,5 +817,87 @@ onMounted(() => {
 .grant-desc {
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+.token-secret-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  background: var(--success-soft, var(--bg-subtle));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.token-secret-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.token-secret-head .muted {
+  font-size: 12px;
+}
+
+.token-secret-row {
+  display: flex;
+  gap: 8px;
+}
+
+.token-secret-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.token-create-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.token-create-row .input {
+  flex: 1 1 220px;
+}
+
+.token-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.token-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.token-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+
+.token-info .muted {
+  font-size: 12px;
+}
+
+.token-prefix {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }
 </style>

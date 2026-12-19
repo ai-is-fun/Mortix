@@ -1,6 +1,7 @@
 import { rebaseDeploymentUrl, withBase } from '../core/base-url.js'
 import type {
   AdminApp,
+  AdminDeployToken,
   AdminSyncChangeListResponse,
   AdminSyncRecordListResponse,
   AdminSyncSummaryResponse,
@@ -172,6 +173,34 @@ export async function replaceUserGrants(userId: string, appIds: string[]): Promi
     },
   )
   return data.grantedAppIds
+}
+
+export async function listDeployTokens(userId: string): Promise<AdminDeployToken[]> {
+  const data = await request<{ tokens: AdminDeployToken[] }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/deploy-tokens`,
+  )
+  return data.tokens
+}
+
+export async function createDeployToken(
+  userId: string,
+  name: string,
+): Promise<{ token: AdminDeployToken; secret: string }> {
+  const data = await request<{ token: AdminDeployToken; secret: string }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/deploy-tokens`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    },
+  )
+  return { token: data.token, secret: data.secret }
+}
+
+export async function deleteDeployToken(userId: string, tokenId: string): Promise<void> {
+  await request(
+    `/api/admin/users/${encodeURIComponent(userId)}/deploy-tokens/${encodeURIComponent(tokenId)}`,
+    { method: 'DELETE' },
+  )
 }
 
 export async function listApps(): Promise<AdminApp[]> {

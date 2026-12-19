@@ -156,6 +156,7 @@ export async function handleAdminDeleteUser(
 
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM deploy_tokens WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM app_grants WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM sync_changes WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM sync_records WHERE user_id = ?').bind(userId),

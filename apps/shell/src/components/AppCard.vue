@@ -10,12 +10,15 @@ const props = defineProps<{
   app: InstalledAppRecord
   checkingUpdate?: boolean
   updateVersion?: string
+  autoUpdate?: boolean
+  autoUpdating?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
   (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
+  (e: 'toggleAutoUpdate', app: InstalledAppRecord, enabled: boolean): void
   (e: 'uninstall', app: InstalledAppRecord): void
 }>()
 
@@ -27,6 +30,12 @@ const isLocalZip = computed(
 const iframeApp = computed(() => isIframeApp(props.app))
 const iframeUrl = computed(() => getIframeAppUrl(props.app))
 const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
+const autoUpdateDisabled = computed(() => isLocalZip.value || props.autoUpdating === true)
+
+function handleAutoUpdateChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  emit('toggleAutoUpdate', props.app, input.checked)
+}
 </script>
 
 <template>
@@ -93,12 +102,26 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
         :id="`btn-update-${app.id}`"
         type="button"
         class="btn btn-sm btn-ghost"
-        :disabled="checkingUpdate || isLocalZip"
+        :disabled="checkingUpdate || autoUpdating || isLocalZip"
         :title="isLocalZip ? '本地 ZIP 导入，请重新导入新版 ZIP 更新' : undefined"
         @click="emit('checkUpdate', app)"
       >
-        {{ checkingUpdate ? '检查中...' : updateVersion ? `更新到 v${updateVersion}` : '检查更新' }}
+        {{ autoUpdating ? '自动更新中...' : checkingUpdate ? '检查中...' : updateVersion ? `更新到 v${updateVersion}` : '检查更新' }}
       </button>
+      <label
+        v-if="!iframeApp"
+        class="auto-update-toggle"
+        :title="isLocalZip ? '本地 ZIP 导入的应用无法自动检查更新' : '有新版本时在打开应用列表或应用页面时自动更新'"
+      >
+        <input
+          :id="`chk-auto-update-${app.id}`"
+          type="checkbox"
+          :checked="autoUpdate"
+          :disabled="autoUpdateDisabled"
+          @change="handleAutoUpdateChange"
+        />
+        <span>自动更新</span>
+      </label>
       <button
         :id="`btn-uninstall-${app.id}`"
         type="button"
@@ -214,6 +237,32 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
 
 .open-btn {
   flex: 1;
+}
+
+.auto-update-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.auto-update-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.auto-update-toggle input:disabled {
+  cursor: not-allowed;
+}
+
+.auto-update-toggle:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .danger-text:hover:not(:disabled) {

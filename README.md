@@ -78,13 +78,14 @@ flowchart TB
 仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
 
 - **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。关闭自助注册后，Shell 登录弹窗不再显示注册入口。
-- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、应用工作区共用顶部导航、主题切换和 Service Worker 离线预缓存。管理员登录后顶部出现「管理中心」页签，直接访问 `/admin/` 也会渲染在同一 SPA 内；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性/标签编辑、按用户或按应用授权、在「同步数据」中按用户与应用审核同步记录与变更历史，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、应用工作区共用顶部导航、主题切换和 Service Worker 离线预缓存。管理员登录后顶部出现「管理中心」页签，直接访问 `/admin/` 也会渲染在同一 SPA 内；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性/标签编辑、按用户或按应用授权、为每个用户创建多个 Deploy Token 并查看最近使用时间、在「同步数据」中按用户与应用审核同步记录与变更历史，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **Deploy Token（CI 直接发版）**：每个用户可拥有多个 Deploy Token（仅创建时显示完整明文，服务端只存 SHA-256 哈希），在应用 GitHub Actions 中通过 `Authorization: Bearer <token>` 调用 `POST /api/deploy/apps` 或 `POST /api/deploy/apps/:appId` 直接上传新应用或更新该用户创建的应用，无需再手动下载 zip 到管理中心上传；每次调用会记录 Token 的最近使用时间，删除 Token 后立即失效。
 - **用户角色**：
   - `admin` 管理员：拥有管理中心全部权限，可查看并安装全部应用。
   - `installer` 安装员：默认允许查看并安装全部应用（含 `private`），无管理中心权限。
   - `user` 普通用户：按应用可见性与授权规则查看和安装。
 - **应用中心**：Shell 的「发现与安装 → Mortix 应用中心」会展示管理员上传的应用（含可见性与授权控制），并同时展示随仓库构建的内置示例应用「轻笔记」与「番茄专注」；页面保留添加第三方静态 JSON 应用商店的能力。
-- **自动检查更新**：进入「我的应用」页面后会自动检查已安装应用是否有新版本，在对应应用卡片上标记「可更新」并可直接点击更新；在线 iframe 与本地 ZIP 导入的应用会自动跳过。
+- **自动检查与自动更新**：进入「我的应用」页面后会自动检查已安装应用是否有新版本，在对应应用卡片上标记「可更新」并可直接点击更新；每个应用卡片上可单独开启「自动更新」，开启后打开应用列表或子应用页面时若检测到新版本会自动完成更新并刷新应用；在线 iframe 与本地 ZIP 导入的应用会自动跳过。
 - **应用可见性**：
 
   | 可见性 | 普通用户（未授权） | 普通用户（管理员授权后） | 未登录用户 |
@@ -165,7 +166,10 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/url-meta?url=` | 服务端抓取目标网页的 `title` / `description` / `iconUrl` / `siteName`（仅限公网 http/https，含 SSRF 防护） |
 | `POST` | `/api/sync/push` | 批量推送变更信封（需登录） |
 | `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
+| `POST` | `/api/deploy/apps` / `/api/deploy/apps/:id` | 使用用户 Deploy Token（`Authorization: Bearer <token>`）上传新应用或更新指定应用 |
 | `GET/POST/PATCH/DELETE` | `/api/admin/users...` | 管理员用户管理 |
+| `GET/POST` | `/api/admin/users/:id/deploy-tokens` | 查看/创建指定用户的 Deploy Token（创建时返回一次明文） |
+| `DELETE` | `/api/admin/users/:id/deploy-tokens/:tokenId` | 删除（吊销）指定 Deploy Token |
 | `PUT/POST` | `/api/admin/users/:id/grants` | 管理用户的应用授权 |
 | `GET/POST/PATCH/DELETE` | `/api/admin/apps...` | 管理员应用包上传、可见性与标签调整及删除 |
 | `PUT` | `/api/admin/apps/:id/grants` | 管理应用可访问的用户集合 |
@@ -173,6 +177,26 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/admin/sync/records` | 查看同步当前记录（支持 `userId` / `appId` / `collection` 过滤与分页） |
 | `GET` | `/api/admin/sync/changes` | 查看同步变更历史（支持 `userId` / `appId` / `collection` 过滤与分页） |
 | `GET/PUT` | `/api/admin/settings` | 查看/覆盖系统设置（`allowRegistration`、`sessionTtlDays`，传 `null` 恢复环境变量默认） |
+
+### Deploy Token 与 GitHub Actions 直接发版
+
+在管理中心「用户管理 → Deploy Token」为应用作者创建 Token 后，可在应用的 GitHub Actions 中直接上传/更新应用（无需手工下载 zip 再上传）：
+
+```yaml
+- name: 上传到 Mortix
+  if: github.event_name == 'push'
+  env:
+    MORTIX_URL: ${{ vars.MORTIX_URL }}
+    MORTIX_DEPLOY_TOKEN: ${{ secrets.MORTIX_DEPLOY_TOKEN }}
+  run: |
+    curl --fail-with-body -sS -X POST "${MORTIX_URL%/}/api/deploy/apps/my-app-id" \
+      -H "Authorization: Bearer ${MORTIX_DEPLOY_TOKEN}" \
+      -F "package=@my-app-mortix-v1.0.0.zip"
+```
+
+- `POST /api/deploy/apps` 直接按应用包内 `mortix-manifest.json` 的 `id` 新建或更新应用；`POST /api/deploy/apps/:appId` 会额外校验应用包 ID 与目标应用一致。
+- 管理员 Token 可更新任意应用；普通用户的 Token 只能新建应用或更新由该用户创建的应用，且仍会沿用旧版本可见性并合并标签。
+- 每次成功鉴权的请求都会更新对应 Token 的「最近使用时间」；Token 仅创建时显示一次明文，请保存到仓库 Secrets（`MORTIX_DEPLOY_TOKEN`）与 Variables（`MORTIX_URL`）。
 
 ### 本地全栈运行
 

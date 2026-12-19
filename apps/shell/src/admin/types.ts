@@ -25,6 +25,14 @@ export interface AdminUser {
   grantedAppIds: string[]
 }
 
+export interface AdminDeployToken {
+  id: string
+  name: string
+  tokenPrefix: string
+  createdAt: number
+  lastUsedAt: number | null
+}
+
 export interface AdminApp {
   id: string
   name: string

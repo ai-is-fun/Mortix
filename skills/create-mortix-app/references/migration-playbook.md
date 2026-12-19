@@ -394,6 +394,7 @@ Mortix 缓存的是**静态包**，不会把后端 API 也本地化离线。
    - `concurrency` 防止重复运行；
    - `softprops/action-gh-release@v2`，`tag_name` 对 tag 推送取 `github.ref_name`，对 main 推送取 `v${version}`；同版本重复构建会自动覆盖资产；
    - 建议在 `main` push 与 `v*` tag 都触发，tag 名需与 `package.json` 版本保持一致，避免资产名与 Release tag 不一致。
+9. 可选：在 Mortix 管理中心「用户管理 → Deploy Token」创建用户级 Token，在仓库配置 `MORTIX_URL`（Actions Variable）与 `MORTIX_DEPLOY_TOKEN`（Actions Secret），推送时用 `curl -X POST "$MORTIX_URL/api/deploy/apps/<appId>" -H "Authorization: Bearer $MORTIX_DEPLOY_TOKEN" -F "package=@app.zip"` 直接上传/更新应用（模板已内置该步骤，未配置时自动跳过）。
 
 注意事项：
 

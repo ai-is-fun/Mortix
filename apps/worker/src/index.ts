@@ -23,12 +23,19 @@ import {
   handleAdminListApps,
   handleAdminUpdateApp,
   handleAdminUploadApp,
+  handleDeployUploadApp,
   handlePublicGetApp,
   handlePublicGetIcon,
   handlePublicGetManifest,
   handlePublicGetPackage,
   handlePublicListApps,
 } from './apps.js'
+import {
+  handleAdminCreateDeployToken,
+  handleAdminDeleteDeployToken,
+  handleAdminListDeployTokens,
+  requireDeployToken,
+} from './deploy-tokens.js'
 import {
   handleAdminListSyncChanges,
   handleAdminListSyncRecords,
@@ -85,6 +92,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return handlePublicListApps(request, env)
   }
 
+  if (pathname === '/api/deploy/apps' && method === 'POST') {
+    const actor = await requireDeployToken(request, env)
+    return handleDeployUploadApp(request, env, actor)
+  }
+  const deployAppMatch = pathname.match(/^\/api\/deploy\/apps\/([^/]+)$/)
+  if (deployAppMatch && method === 'POST') {
+    const actor = await requireDeployToken(request, env)
+    return handleDeployUploadApp(request, env, actor, decodeParam(deployAppMatch[1]!))
+  }
+
   if (pathname === '/api/url-meta' && method === 'GET') {
     return handleUrlMeta(request)
   }
@@ -119,6 +136,24 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const userId = decodeParam(userMatch[1]!)
       if (method === 'PATCH') return handleAdminUpdateUser(request, env, actor, userId)
       if (method === 'DELETE') return handleAdminDeleteUser(env, actor, userId)
+    }
+
+    const deployTokensMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/deploy-tokens$/)
+    if (deployTokensMatch) {
+      const userId = decodeParam(deployTokensMatch[1]!)
+      if (method === 'GET') return handleAdminListDeployTokens(env, userId)
+      if (method === 'POST') return handleAdminCreateDeployToken(request, env, userId)
+    }
+
+    const deployTokenDeleteMatch = pathname.match(
+      /^\/api\/admin\/users\/([^/]+)\/deploy-tokens\/([^/]+)$/,
+    )
+    if (deployTokenDeleteMatch && method === 'DELETE') {
+      return handleAdminDeleteDeployToken(
+        env,
+        decodeParam(deployTokenDeleteMatch[1]!),
+        decodeParam(deployTokenDeleteMatch[2]!),
+      )
     }
 
     const grantsMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/grants$/)

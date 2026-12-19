@@ -11,12 +11,15 @@ const props = defineProps<{
   checkingAppId: string | null
   updateVersions?: Record<string, string>
   autoCheckingUpdates?: boolean
+  autoUpdateApps?: Record<string, boolean>
+  autoUpdatingIds?: string[]
 }>()
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
   (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
+  (e: 'toggleAutoUpdate', app: InstalledAppRecord, enabled: boolean): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'goStore'): void
 }>()
@@ -89,9 +92,12 @@ const filteredApps = computed(() => {
         :app="app"
         :checking-update="checkingAppId === app.id"
         :update-version="updateVersions?.[app.id]"
+        :auto-update="autoUpdateApps?.[app.id] === true"
+        :auto-updating="autoUpdatingIds?.includes(app.id) ?? false"
         @open="emit('open', $event)"
         @install-desktop="emit('installDesktop', $event)"
         @check-update="emit('checkUpdate', $event)"
+        @toggle-auto-update="(target, enabled) => emit('toggleAutoUpdate', target, enabled)"
         @uninstall="emit('uninstall', $event)"
       />
     </div>

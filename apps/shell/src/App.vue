@@ -11,9 +11,11 @@ import {
 import { route, navigateTo } from './core/router.js'
 import { isIframeApp } from './core/app-mode.js'
 import {
+  getAutoUpdateApps,
   listInstalledApps,
   listRegistries,
   pruneLegacyRegistries,
+  setAutoUpdateApp,
   type RegistryRecord,
 } from './core/db.js'
 import { createHostBridge } from './core/host-bridge.js'
@@ -64,6 +66,9 @@ const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
 const availableUpdates = ref<Record<string, AppUpdateCheckResult>>({})
 const autoCheckingUpdates = ref(false)
+const autoUpdateApps = ref<Record<string, boolean>>({})
+const autoUpdatingIds = ref<string[]>([])
+const autoUpdateCheckInFlight = new Set<string>()
 let autoUpdateCheckSeq = 0
 
 const updateVersions = computed<Record<string, string>>(() => {
@@ -127,6 +132,7 @@ async function openApp(app: InstalledAppRecord) {
   }
   activeApp.value = app
   syncUrlWithApp(app.id)
+  void maybeAutoUpdateOpenedApp(app)
 }
 
 function closeActiveApp() {
@@ -183,16 +189,108 @@ async function checkAllInstalledUpdates() {
     )
     if (seq !== autoUpdateCheckSeq) return
     const next: Record<string, AppUpdateCheckResult> = {}
+    const appById = new Map(candidates.map((app) => [app.id, app]))
     for (const entry of entries) {
       if (!entry) continue
       const [id, result] = entry
       if (result.hasUpdate) next[id] = result
     }
     availableUpdates.value = next
+    for (const [id, result] of Object.entries(next)) {
+      if (!autoUpdateApps.value[id]) continue
+      const app = appById.get(id)
+      if (app) void autoUpdateApp(app, result)
+    }
   } finally {
     if (seq === autoUpdateCheckSeq) {
       autoCheckingUpdates.value = false
     }
+  }
+}
+
+async function performAppUpdate(
+  app: InstalledAppRecord,
+  manifestUrl: string,
+  zipPackage?: PreparedZipPackage,
+  onProgress?: (progress: InstallProgress) => void,
+): Promise<InstalledAppRecord> {
+  const updated = await installOrUpdateApp(manifestUrl, onProgress, {
+    preloadedZip: zipPackage,
+    forceZip: app.sourceType === 'zip',
+  })
+  if (availableUpdates.value[app.id]) {
+    const next = { ...availableUpdates.value }
+    delete next[app.id]
+    availableUpdates.value = next
+  }
+  await reloadApps()
+  return updated
+}
+
+async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResult): Promise<void> {
+  if (autoUpdatingIds.value.includes(app.id)) return
+  autoUpdatingIds.value = [...autoUpdatingIds.value, app.id]
+  try {
+    const updated = await performAppUpdate(app, result.manifestUrl, result.zipPackage)
+    pushToast(`「${updated.manifest.name}」已自动更新到 v${updated.manifest.version}`, 'success')
+  } catch (err) {
+    pushToast(
+      `「${app.manifest.name}」自动更新失败：${err instanceof Error ? err.message : '未知错误'}`,
+      'warning',
+      5500,
+    )
+  } finally {
+    autoUpdatingIds.value = autoUpdatingIds.value.filter((id) => id !== app.id)
+  }
+}
+
+async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> {
+  if (!autoUpdateApps.value[app.id] || !canCheckAppUpdate(app)) return
+  if (autoUpdatingIds.value.includes(app.id)) return
+  const cached = availableUpdates.value[app.id]
+  if (cached && cached.hasUpdate && cached.currentVersion === app.manifest.version) {
+    await autoUpdateApp(app, cached)
+    return
+  }
+  if (autoUpdateCheckInFlight.has(app.id)) return
+  autoUpdateCheckInFlight.add(app.id)
+  try {
+    const result = await checkAppUpdate(app)
+    if (!result.hasUpdate) {
+      if (availableUpdates.value[app.id]) {
+        const next = { ...availableUpdates.value }
+        delete next[app.id]
+        availableUpdates.value = next
+      }
+      return
+    }
+    availableUpdates.value = { ...availableUpdates.value, [app.id]: result }
+    if (autoUpdateApps.value[app.id]) {
+      await autoUpdateApp(app, result)
+    }
+  } catch {
+    // 打开应用时的后台自动检查失败不打扰用户，保留手动检查入口
+  } finally {
+    autoUpdateCheckInFlight.delete(app.id)
+  }
+}
+
+async function handleToggleAutoUpdate(app: InstalledAppRecord, enabled: boolean): Promise<void> {
+  if (!canCheckAppUpdate(app)) {
+    pushToast('该应用不支持自动更新', 'info')
+    return
+  }
+  try {
+    autoUpdateApps.value = await setAutoUpdateApp(app.id, enabled)
+    pushToast(
+      enabled ? `已开启「${app.manifest.name}」自动更新` : `已关闭「${app.manifest.name}」自动更新`,
+      'success',
+    )
+    if (enabled) {
+      void maybeAutoUpdateOpenedApp(app)
+    }
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '保存自动更新设置失败', 'error')
   }
 }
 
@@ -245,22 +343,14 @@ async function confirmPendingUpdate() {
   updatingApp.value = true
   updateProgress.value = null
   try {
-    const updated = await installOrUpdateApp(
+    const updated = await performAppUpdate(
+      target.app,
       target.manifestUrl,
+      target.zipPackage,
       (progress) => {
         updateProgress.value = progress
       },
-      {
-        preloadedZip: target.zipPackage,
-        forceZip: target.app.sourceType === 'zip',
-      },
     )
-    if (availableUpdates.value[target.app.id]) {
-      const next = { ...availableUpdates.value }
-      delete next[target.app.id]
-      availableUpdates.value = next
-    }
-    await reloadApps()
     pendingUpdate.value = null
     pushToast(
       `「${updated.manifest.name}」已更新到 v${updated.manifest.version}`,
@@ -372,8 +462,8 @@ watch(route, (current) => {
   }
 })
 
-watch([route, myTab, installedApps], ([currentRoute, currentTab]) => {
-  if (currentRoute === 'my' && currentTab === 'launcher') {
+watch([route, myTab, installedApps, () => activeApp.value?.id], ([currentRoute, currentTab]) => {
+  if (currentRoute === 'my' && currentTab === 'launcher' && !activeApp.value) {
     void checkAllInstalledUpdates()
   } else {
     autoUpdateCheckSeq++
@@ -392,6 +482,7 @@ onMounted(async () => {
   void initTheme((theme) => hostBridge.notifyThemeChange(theme))
   try {
     registries.value = await pruneLegacyRegistries()
+    autoUpdateApps.value = await getAutoUpdateApps()
     await reloadApps()
   } catch (err) {
     pushToast(
@@ -440,6 +531,7 @@ onBeforeUnmount(() => {
 <template>
   <AppViewport
     v-if="activeApp"
+    :key="`${activeApp.id}:${activeApp.manifest.version}`"
     :app="activeApp"
     :all-apps="installedApps"
     @back="closeActiveApp"
@@ -493,9 +585,12 @@ onBeforeUnmount(() => {
           :checking-app-id="checkingAppId"
           :update-versions="updateVersions"
           :auto-checking-updates="autoCheckingUpdates"
+          :auto-update-apps="autoUpdateApps"
+          :auto-updating-ids="autoUpdatingIds"
           @open="openApp"
           @install-desktop="installGuideApp = $event"
           @check-update="handleCheckUpdate"
+          @toggle-auto-update="handleToggleAutoUpdate"
           @uninstall="uninstallTarget = $event"
           @go-store="handleTabChange('store')"
         />

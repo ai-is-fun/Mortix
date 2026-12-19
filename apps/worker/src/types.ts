@@ -59,6 +59,16 @@ export interface AppVersionRow {
   created_by: string | null
 }
 
+export interface DeployTokenRow {
+  id: string
+  user_id: string
+  name: string
+  token_hash: string
+  token_prefix: string
+  created_at: number
+  last_used_at: number | null
+}
+
 export interface SyncChangeRow {
   seq: number
   collection: string

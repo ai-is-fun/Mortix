@@ -197,3 +197,30 @@ export async function setSetting<T = unknown>(key: string, value: T): Promise<vo
     tx.onabort = () => reject(tx.error ?? new Error('保存设置事务已中止'))
   })
 }
+
+const AUTO_UPDATE_APPS_KEY = 'autoUpdateApps'
+
+export async function getAutoUpdateApps(): Promise<Record<string, boolean>> {
+  const raw = await getSetting<unknown>(AUTO_UPDATE_APPS_KEY)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const result: Record<string, boolean> = {}
+  for (const [appId, enabled] of Object.entries(raw as Record<string, unknown>)) {
+    if (enabled === true) result[appId] = true
+  }
+  return result
+}
+
+export async function setAutoUpdateApp(
+  appId: string,
+  enabled: boolean,
+): Promise<Record<string, boolean>> {
+  const current = await getAutoUpdateApps()
+  const next = { ...current }
+  if (enabled) {
+    next[appId] = true
+  } else {
+    delete next[appId]
+  }
+  await setSetting(AUTO_UPDATE_APPS_KEY, next)
+  return next
+}

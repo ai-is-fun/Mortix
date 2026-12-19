@@ -1,6 +1,13 @@
 # 复制到 .github/workflows/mortix-package.yml
 # 替换所有 __APP_ID__ 为你的 Mortix appId（与 mortix-manifest.json / createMortixApp 一致）。
 #
+# 自动上传到 Mortix（可选）：
+#   - 在 Mortix 管理中心 → 用户管理 → Deploy Token 中创建 Token；
+#   - 在仓库 Settings → Secrets and variables → Actions 中配置：
+#       MORTIX_URL（Variables，例如 https://mortix.example.com）
+#       MORTIX_DEPLOY_TOKEN（Secrets，管理中心创建的 Deploy Token）
+#   未配置时跳过上传步骤，仅发布 Release 资产。
+#
 # pnpm 项目请把「安装依赖 / 单元测试 / 构建 / 校验」换成：
 #   - uses: pnpm/action-setup@v4
 #     with: { version: 10 }
@@ -30,6 +37,9 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-latest
+    env:
+      MORTIX_URL: ${{ vars.MORTIX_URL }}
+      MORTIX_DEPLOY_TOKEN: ${{ secrets.MORTIX_DEPLOY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,3 +94,13 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: ${{ steps.package.outputs.zip }}
+
+      # 推送到 main 或 v* 标签时，用 Deploy Token 直接上传新应用或更新指定应用。
+      # 需要配置 MORTIX_URL（Actions Variable）与 MORTIX_DEPLOY_TOKEN（Actions Secret）。
+      - name: 上传到 Mortix
+        if: github.event_name == 'push' && env.MORTIX_URL != '' && env.MORTIX_DEPLOY_TOKEN != ''
+        run: |
+          curl --fail-with-body -sS -X POST "${MORTIX_URL%/}/api/deploy/apps/__APP_ID__" \
+            -H "Authorization: Bearer ${MORTIX_DEPLOY_TOKEN}" \
+            -F "package=@${{ steps.package.outputs.zip }}"
+          echo ""

@@ -354,7 +354,33 @@ export async function handleAdminListApps(request: Request, env: Env): Promise<R
   return jsonResponse({ ok: true, apps })
 }
 
+export interface UploadAppOptions {
+  expectedAppId?: string
+  restrictOwnership?: boolean
+}
+
 export async function handleAdminUploadApp(request: Request, env: Env, actor: AuthUser): Promise<Response> {
+  return uploadAppPackage(request, env, actor)
+}
+
+export async function handleDeployUploadApp(
+  request: Request,
+  env: Env,
+  actor: AuthUser,
+  appId?: string,
+): Promise<Response> {
+  return uploadAppPackage(request, env, actor, {
+    expectedAppId: appId,
+    restrictOwnership: actor.role !== 'admin',
+  })
+}
+
+export async function uploadAppPackage(
+  request: Request,
+  env: Env,
+  actor: AuthUser,
+  options: UploadAppOptions = {},
+): Promise<Response> {
   if (!env.APP_BUCKET) {
     throw new HttpError(500, '服务端未配置 R2 应用包存储（APP_BUCKET）', 'r2_not_configured')
   }
@@ -424,9 +450,27 @@ export async function handleAdminUploadApp(request: Request, env: Env, actor: Au
     )
   }
 
-  const existingApp = await env.DB.prepare('SELECT id, visibility, tags_json FROM apps WHERE id = ?')
+  const formAppId = form.get('appId')
+  const expectedAppId =
+    options.expectedAppId ??
+    (typeof formAppId === 'string' && formAppId.trim() ? formAppId.trim() : undefined)
+  if (expectedAppId && manifest.id !== expectedAppId) {
+    throw new HttpError(
+      400,
+      `应用包 ID（${manifest.id}）与目标应用（${expectedAppId}）不一致`,
+      'app_id_mismatch',
+    )
+  }
+
+  const existingApp = await env.DB.prepare(
+    'SELECT id, visibility, tags_json, created_by FROM apps WHERE id = ?',
+  )
     .bind(manifest.id)
-    .first<{ id: string; visibility: AppVisibility; tags_json: string }>()
+    .first<{ id: string; visibility: AppVisibility; tags_json: string; created_by: string | null }>()
+
+  if (existingApp && options.restrictOwnership && existingApp.created_by !== actor.id) {
+    throw new HttpError(403, '只能更新由该用户创建的应用', 'app_not_owned')
+  }
 
   const formVisibility = form.get('visibility')
   // 更新已有应用时沿用旧版本可见性，避免再次上传时误覆盖管理员已调整的可见性
@@ -537,7 +581,10 @@ export async function handleAdminUploadApp(request: Request, env: Env, actor: Au
     granted: true,
     grantRequired: false,
   })
-  return jsonResponse({ ok: true, app: view }, { status: existingApp ? 200 : 201 })
+  return jsonResponse(
+    { ok: true, app: view, created: !existingApp },
+    { status: existingApp ? 200 : 201 },
+  )
 }
 
 export async function handleAdminUpdateApp(

@@ -145,6 +145,7 @@ node <path-to-skill>/scripts/generate-manifest.mjs \
 2. 在 Mortix 壳中安装测试，依次验证：容器内运行、深浅主题切换、新建/刷新数据持久化、独立窗口 `/p/<appId>/` 打开数据互通、断网离线刷新以及卸载清理。
 3. 将 `dist/` 部署到开启 CORS 的 HTTPS 静态托管；若维护多应用合集，同步更新 `registry.json`。
 4. 推荐用 GitHub Actions 自动测试、构建、严格校验并打包 zip，推送到 `main` 或 `v*` 标签时发布到 Release（清单在 zip 根目录）。可复制模板见 [assets/mortix-release-workflow.yml](assets/mortix-release-workflow.yml)，完整发布注意事项见 [references/migration-playbook.md](references/migration-playbook.md) 第 7 节。
+5. 如需跳过手动上传，可在 Mortix 管理中心「用户管理 → Deploy Token」创建用户级 Token，并在 GitHub 仓库配置 `MORTIX_URL`（Actions Variable）与 `MORTIX_DEPLOY_TOKEN`（Actions Secret）；模板工作流会在推送时调用 `POST /api/deploy/apps/<appId>` 直接上传新应用或更新指定应用。
 
 ---
 
