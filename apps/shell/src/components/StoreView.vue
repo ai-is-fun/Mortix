@@ -1209,6 +1209,7 @@ onMounted(() => {
 }
 
 .manual-modal {
+  position: relative;
   width: min(640px, 100%);
   max-height: calc(100vh - 36px);
   overflow: auto;
@@ -1219,6 +1220,21 @@ onMounted(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
+}
+
+.manual-modal .panel-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.manual-modal .panel-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.manual-modal .panel-head > button {
+  flex-shrink: 0;
 }
 
 .page-title {
