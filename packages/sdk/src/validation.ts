@@ -2,6 +2,7 @@ import { MORTIX_DEFAULT_MANIFEST_FILE } from './protocol.js'
 import type {
   MortixAppIcon,
   MortixAppManifest,
+  MortixAppVisibility,
   MortixPermission,
   MortixRegistryIndex,
   RegistryAppEntry,
@@ -9,6 +10,7 @@ import type {
 
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/
 const ALLOWED_PERMISSIONS = new Set<MortixPermission>(['storage', 'notify', 'sync'])
+const ALLOWED_VISIBILITIES = new Set<MortixAppVisibility>(['public', 'protected', 'private'])
 
 export function isValidAppId(id: string): boolean {
   return typeof id === 'string' && APP_ID_RE.test(id)
@@ -189,6 +191,15 @@ export function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  if (obj.visibility !== undefined) {
+    if (
+      typeof obj.visibility !== 'string' ||
+      !ALLOWED_VISIBILITIES.has(obj.visibility as MortixAppVisibility)
+    ) {
+      throw new Error('visibility 只能为 public、protected 或 private')
+    }
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -227,6 +238,9 @@ export function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (tags !== undefined && tags.length > 0) {
     manifest.tags = tags
+  }
+  if (typeof obj.visibility === 'string') {
+    manifest.visibility = obj.visibility as MortixAppVisibility
   }
   if (permissions) {
     manifest.permissions = permissions

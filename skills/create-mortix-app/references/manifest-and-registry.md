@@ -19,7 +19,8 @@ Mortix 在安装、预检与更新子应用时，会按 `validateAppManifest` �
 | `author` | `string` | 否 | 作者或组织名称 |
 | `themeColor` | `string` | 否 | 十六进制颜色（如 `"#2563eb"`），用于状态栏、卡片主题色与降级图标底色；缺省在 PWA 清单中回退为 `#18181b` |
 | `backgroundColor` | `string` | 否 | PWA 启动页背景色（缺省 `#ffffff`） |
-| `tags` | `string[]` | 否 | 应用标签（最多 20 个，自动去重）；上传到管理中心时会自动读取并与旧版本标签合并 |
+| `tags` | `string[]` | 否 | 应用标签（最多 20 个，自动去重）；上传到管理中心时会自动读取并填入标签输入框，同时与旧版本标签合并 |
+| `visibility` | `'public' \| 'protected' \| 'private'` | 否 | 应用初始可见性；上传到管理中心时会自动读取并填入「初始可见性」下拉框（更新已有应用时仍沿用旧版本可见性） |
 | `entry` | `string` | 否 | 相对入口文件路径，默认 `"index.html"`；必须通过安全相对路径校验且包含在 `files` 中 |
 | `icons` | `MortixAppIcon[]` | 是 | 至少包含 1 个图标对象；推荐同时提供 `192x192` 与 `512x512` PNG |
 | `files` | `string[]` | 是 | 非空静态资源相对路径列表；所有构建产物都必须列出，否则离线访问会 404 |
@@ -57,6 +58,7 @@ Mortix 在安装、预检与更新子应用时，会按 `validateAppManifest` �
   "themeColor": "#2563eb",
   "backgroundColor": "#ffffff",
   "tags": ["效率", "笔记"],
+  "visibility": "public",
   "entry": "index.html",
   "icons": [
     {

@@ -1,4 +1,5 @@
 export type MortixPermission = 'storage' | 'notify' | 'sync'
+export type MortixAppVisibility = 'public' | 'protected' | 'private'
 
 export interface MortixAppIcon {
   src: string
@@ -18,6 +19,7 @@ export interface MortixAppManifest {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry: string
   icons: MortixAppIcon[]
   files: string[]

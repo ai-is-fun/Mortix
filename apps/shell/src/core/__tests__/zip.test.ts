@@ -128,6 +128,8 @@ const sampleManifest: MortixAppManifest = {
   name: 'ZIP 笔记',
   version: '0.1.0',
   description: 'ZIP 打包测试应用',
+  tags: ['效率', '笔记'],
+  visibility: 'protected',
   entry: 'index.html',
   icons: [{ src: 'icons/icon-192.svg', sizes: '192x192', type: 'image/svg+xml' }],
   files: ['index.html', 'assets/app.js', 'empty.txt', 'icons/icon-192.svg'],
@@ -150,6 +152,8 @@ describe('zip reader & mortix zip package inspector', () => {
     const pkg = await inspectMortixZip(zipBuf, '/icons/icon-192.png')
     expect(pkg.rootPrefix).toBe('')
     expect(pkg.manifest.id).toBe('zip-notes')
+    expect(pkg.manifest.tags).toEqual(['效率', '笔记'])
+    expect(pkg.manifest.visibility).toBe('protected')
     expect(pkg.iconPreviewUrl.startsWith('data:image/svg+xml;base64,')).toBe(true)
 
     const progressEvents: number[] = []

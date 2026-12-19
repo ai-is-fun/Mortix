@@ -9,6 +9,8 @@ const emptyLogoSrc = withBase('favicon.svg')
 const props = defineProps<{
   apps: InstalledAppRecord[]
   checkingAppId: string | null
+  updateVersions?: Record<string, string>
+  autoCheckingUpdates?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -20,6 +22,10 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
+
+const updateCount = computed(() =>
+  props.apps.filter((app) => Boolean(props.updateVersions?.[app.id])).length,
+)
 
 const filteredApps = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -42,8 +48,13 @@ const filteredApps = computed(() => {
           离线应用已缓存到本地，可断网运行或安装到桌面；在线网址应用通过 iframe 嵌入运行，需要联网访问。
         </p>
       </div>
-      <div v-if="apps.length >= 2" class="header-tools">
+      <div v-if="apps.length > 0" class="header-tools">
+        <span v-if="autoCheckingUpdates" class="update-status">正在检查更新...</span>
+        <span v-else-if="updateCount > 0" class="update-status update-status-found">
+          {{ updateCount }} 个应用有新版本
+        </span>
         <input
+          v-if="apps.length >= 2"
           id="input-search-installed"
           v-model="query"
           type="search"
@@ -77,6 +88,7 @@ const filteredApps = computed(() => {
         :key="app.id"
         :app="app"
         :checking-update="checkingAppId === app.id"
+        :update-version="updateVersions?.[app.id]"
         @open="emit('open', $event)"
         @install-desktop="emit('installDesktop', $event)"
         @check-update="emit('checkUpdate', $event)"
@@ -126,6 +138,16 @@ const filteredApps = computed(() => {
   width: 210px;
   min-width: 0;
   height: 36px;
+}
+
+.update-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.update-status-found {
+  color: var(--warning);
+  font-weight: 600;
 }
 
 .app-grid {

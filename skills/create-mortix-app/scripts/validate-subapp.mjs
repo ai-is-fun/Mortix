@@ -5,6 +5,7 @@ import process from 'node:process'
 
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/
 const ALLOWED_PERMISSIONS = new Set(['storage', 'notify'])
+const ALLOWED_VISIBILITIES = new Set(['public', 'protected', 'private'])
 const RESERVED_FILES = new Set([
   'manifest.webmanifest',
   '_mortix_pwa_helper.js',
@@ -196,6 +197,15 @@ async function main() {
           errors.push(`Manifest "tags" contains invalid tag: ${JSON.stringify(tag)}`)
         }
       }
+    }
+  }
+
+  // 1.6 Visibility
+  if (manifest.visibility !== undefined) {
+    if (typeof manifest.visibility !== 'string' || !ALLOWED_VISIBILITIES.has(manifest.visibility)) {
+      errors.push(
+        `Manifest "visibility" must be one of public, protected, private (got ${JSON.stringify(manifest.visibility)})`,
+      )
     }
   }
 

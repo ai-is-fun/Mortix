@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
 
 export type MortixPermission = 'storage' | 'notify'
+export type MortixAppVisibility = 'public' | 'protected' | 'private'
 
 export interface MortixAppIcon {
   src: string
@@ -22,6 +23,7 @@ export interface MortixAppManifest {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry: string
   icons: MortixAppIcon[]
   files: string[]
@@ -38,6 +40,7 @@ export interface MortixAppPluginOptions {
   themeColor?: string
   backgroundColor?: string
   tags?: string[]
+  visibility?: MortixAppVisibility
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -46,6 +49,7 @@ export interface MortixAppPluginOptions {
 const MORTIX_DEFAULT_MANIFEST_FILE = 'mortix-manifest.json'
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/
 const ALLOWED_PERMISSIONS = new Set<MortixPermission>(['storage', 'notify'])
+const ALLOWED_VISIBILITIES = new Set<MortixAppVisibility>(['public', 'protected', 'private'])
 const RESERVED_FILES = new Set([
   'manifest.webmanifest',
   '_mortix_pwa_helper.js',
@@ -176,6 +180,15 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  if (obj.visibility !== undefined) {
+    if (
+      typeof obj.visibility !== 'string' ||
+      !ALLOWED_VISIBILITIES.has(obj.visibility as MortixAppVisibility)
+    ) {
+      throw new Error('[mortixAppPlugin] visibility 只能为 public、protected 或 private')
+    }
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -214,6 +227,9 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (tags !== undefined && tags.length > 0) {
     manifest.tags = tags
+  }
+  if (typeof obj.visibility === 'string') {
+    manifest.visibility = obj.visibility as MortixAppVisibility
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -310,6 +326,7 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         themeColor: options.themeColor,
         backgroundColor: options.backgroundColor,
         tags: options.tags,
+        visibility: options.visibility,
         entry,
         icons: options.icons,
         files,

@@ -10,6 +10,8 @@ import {
   updateApp,
   uploadApp,
 } from '../api.js'
+import { withBase } from '../../core/base-url.js'
+import { inspectMortixZip } from '../../core/zip.js'
 import {
   userRoleBadgeClass,
   userRoleLabel,
@@ -37,6 +39,15 @@ const uploading = ref(false)
 const uploadProgress = ref(0)
 const uploadError = ref<string | null>(null)
 const dragOver = ref(false)
+const parsingFile = ref(false)
+const parsedPackageInfo = ref<{
+  id: string
+  name: string
+  version: string
+  tags: string[]
+  visibility?: AppVisibility
+} | null>(null)
+let parseSeq = 0
 
 const grantsApp = ref<AdminApp | null>(null)
 const grantsSelection = ref<string[]>([])
@@ -60,6 +71,16 @@ const uploadVisibilityHint = computed(() => {
   return `${base}。更新已有应用时会自动沿用旧版本可见性。`
 })
 
+const uploadParseHint = computed(() => {
+  if (parsingFile.value) return '正在解析应用包内容...'
+  const info = parsedPackageInfo.value
+  if (!info) return ''
+  const parts = [`${info.name} v${info.version}`]
+  if (info.visibility) parts.push(`可见性 ${info.visibility}`)
+  if (info.tags.length > 0) parts.push(`标签 ${info.tags.join('、')}`)
+  return `已解析：${parts.join(' · ')}`
+})
+
 async function load() {
   loading.value = true
   error.value = null
@@ -79,33 +100,64 @@ function chooseFile() {
   fileInput.value?.click()
 }
 
-function setFile(file: File | null) {
+async function setFile(file: File | null) {
+  const seq = ++parseSeq
   uploadError.value = null
-  if (!file) return
+  parsedPackageInfo.value = null
+  if (!file) {
+    parsingFile.value = false
+    return
+  }
   if (!file.name.toLowerCase().endsWith('.zip')) {
     uploadError.value = '请选择 .zip 格式的 Mortix 应用包'
     selectedFile.value = null
+    parsingFile.value = false
     return
   }
   selectedFile.value = file
+  uploadVisibility.value = 'public'
+  uploadTags.value = ''
+  parsingFile.value = true
+  try {
+    const buffer = await file.arrayBuffer()
+    if (seq !== parseSeq) return
+    const pkg = await inspectMortixZip(buffer, withBase('icons/icon-192.png'))
+    if (seq !== parseSeq) return
+    const manifest = pkg.manifest
+    uploadVisibility.value = manifest.visibility ?? 'public'
+    uploadTags.value = (manifest.tags ?? []).join(', ')
+    parsedPackageInfo.value = {
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+      tags: manifest.tags ?? [],
+      visibility: manifest.visibility,
+    }
+  } catch (err) {
+    if (seq !== parseSeq) return
+    selectedFile.value = null
+    uploadError.value = err instanceof Error ? err.message : '解析应用包失败'
+  } finally {
+    if (seq === parseSeq) parsingFile.value = false
+  }
 }
 
 function handleFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
   input.value = ''
-  setFile(file)
+  void setFile(file)
 }
 
 function handleDrop(event: DragEvent) {
   dragOver.value = false
   if (uploading.value) return
   const file = event.dataTransfer?.files?.[0] ?? null
-  setFile(file)
+  void setFile(file)
 }
 
 async function handleUpload() {
-  if (uploading.value) return
+  if (uploading.value || parsingFile.value) return
   uploadError.value = null
   if (!selectedFile.value) {
     uploadError.value = '请先选择应用 .zip 安装包'
@@ -122,8 +174,11 @@ async function handleUpload() {
         uploadProgress.value = percent
       },
     )
+    parseSeq++
     selectedFile.value = null
     uploadTags.value = ''
+    parsedPackageInfo.value = null
+    parsingFile.value = false
     emit('notify', `已发布应用「${app.name}」v${app.version}`, 'success')
     emit('changed')
     await load()
@@ -282,7 +337,7 @@ onMounted(() => {
         <div>
           <h2 class="card-title">上传新应用 / 更新版本</h2>
           <p class="card-sub">
-            应用包内需包含 <code>mortix-manifest.json</code>（位于包根目录或单层子目录），服务端会校验清单与资源完整性，并自动读取清单中的 <code>tags</code> 标签。更新已有应用时会沿用旧版本可见性并合并历史标签。
+            应用包内需包含 <code>mortix-manifest.json</code>（位于包根目录或单层子目录），选择压缩包后会自动解析其中的初始可见性（<code>visibility</code>）与标签（<code>tags</code>）并填入下方表单，服务端会再次校验清单与资源完整性。更新已有应用时会沿用旧版本可见性并合并历史标签。
           </p>
         </div>
       </div>
@@ -307,6 +362,7 @@ onMounted(() => {
           <span class="muted">
             {{ selectedFile ? formatBytes(selectedFile.size) : '最大支持 50 MB 的 Mortix 应用包' }}
           </span>
+          <span v-if="uploadParseHint" class="parse-hint">{{ uploadParseHint }}</span>
         </div>
         <button class="btn btn-sm" type="button" :disabled="uploading" @click="chooseFile">
           {{ selectedFile ? '重新选择' : '选择 .zip' }}
@@ -316,7 +372,7 @@ onMounted(() => {
       <div class="upload-options">
         <label class="field">
           <span class="field-label">初始可见性</span>
-          <select v-model="uploadVisibility" class="select" :disabled="uploading">
+          <select v-model="uploadVisibility" class="select" :disabled="uploading || parsingFile">
             <option v-for="opt in visibilityOptions" :key="opt.value" :value="opt.value">
               {{ opt.label }}
             </option>
@@ -324,16 +380,16 @@ onMounted(() => {
           <span class="field-hint">{{ uploadVisibilityHint }}</span>
         </label>
         <label class="field">
-          <span class="field-label">补充标签（可选）</span>
+          <span class="field-label">标签</span>
           <input
             v-model="uploadTags"
             class="input"
             type="text"
             placeholder="用逗号分隔，例如：效率, 笔记"
-            :disabled="uploading"
+            :disabled="uploading || parsingFile"
           />
           <span class="field-hint">
-            服务端会自动读取包内 mortix-manifest.json 的 tags，并与旧版本已设置的标签及此处补充标签合并。
+            选择应用包后会自动解析 mortix-manifest.json 的 tags 并填入此处，可继续修改；服务端会与旧版本已设置的标签合并去重。
           </span>
         </label>
       </div>
@@ -355,10 +411,10 @@ onMounted(() => {
           id="btn-upload-app"
           class="btn btn-primary"
           type="button"
-          :disabled="uploading || !selectedFile"
+          :disabled="uploading || parsingFile || !selectedFile"
           @click="handleUpload"
         >
-          {{ uploading ? '上传中...' : '上传并发布' }}
+          {{ parsingFile ? '解析中...' : uploading ? '上传中...' : '上传并发布' }}
         </button>
       </div>
     </div>
@@ -619,6 +675,12 @@ onMounted(() => {
 
 .dropzone-info .muted {
   font-size: 12px;
+}
+
+.parse-hint {
+  font-size: 12px;
+  color: var(--success);
+  overflow-wrap: anywhere;
 }
 
 .upload-options {

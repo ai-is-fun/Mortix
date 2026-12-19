@@ -9,6 +9,7 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   checkingUpdate?: boolean
+  updateVersion?: string
 }>()
 
 const emit = defineEmits<{
@@ -49,6 +50,7 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
     <div class="card-stats">
       <span v-if="iframeApp" class="badge badge-warning">在线 iframe</span>
       <span v-else class="badge badge-success">已离线缓存</span>
+      <span v-if="updateVersion" class="badge update-badge">可更新 v{{ updateVersion }}</span>
       <span v-if="iframeApp" class="stat-text stat-url" :title="app.sourceUrl">
         {{ sourceHost }} · 不支持离线
       </span>
@@ -95,7 +97,7 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
         :title="isLocalZip ? '本地 ZIP 导入，请重新导入新版 ZIP 更新' : undefined"
         @click="emit('checkUpdate', app)"
       >
-        {{ checkingUpdate ? '检查中...' : '检查更新' }}
+        {{ checkingUpdate ? '检查中...' : updateVersion ? `更新到 v${updateVersion}` : '检查更新' }}
       </button>
       <button
         :id="`btn-uninstall-${app.id}`"
@@ -188,6 +190,12 @@ const sourceHost = computed(() => formatIframeAppHost(props.app.sourceUrl))
 .stat-text {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.update-badge {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
 }
 
 .stat-url {

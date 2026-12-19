@@ -60,7 +60,8 @@ metadata:
 - `id`：必须匹配 `/^[a-z0-9][a-z0-9-]{1,48}$/`（2~49 位小写字母、数字或连字符，字母或数字开头，如 `markdown-deck`），发布后不可变更。
 - `name` / `shortName`：简洁中文或英文名称；`version` 建议从 `package.json` 单一来源读取（如 `"0.1.0"`）。
 - `themeColor` / `backgroundColor`：选定 1 个主强调色（如 `#2563eb`）及对应浅色启动底色。
-- `tags`：可选应用标签数组（如 `["效率", "笔记"]`），上传到管理中心时会自动读取并与旧版本标签合并。
+- `tags`：可选应用标签数组（如 `["效率", "笔记"]`），上传到管理中心时会自动读取并填入标签输入框，同时与旧版本标签合并。
+- `visibility`：可选初始可见性（`public` / `protected` / `private`），上传到管理中心时会自动读取并填入初始可见性下拉框。
 - `icons`：准备真实的 `192×192` 与 `512×512` PNG 图标，放置于 `public/icons/icon-192.png` 与 `public/icons/icon-512.png`（可直接用 [scripts/generate-icons.mjs](scripts/generate-icons.mjs) 零依赖生成）。
 
 ### 第 2 步：配置构建与相对路径

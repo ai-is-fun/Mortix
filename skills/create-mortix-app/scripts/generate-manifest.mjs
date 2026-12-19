@@ -5,6 +5,7 @@ import process from 'node:process'
 
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/
 const ALLOWED_PERMISSIONS = new Set(['storage', 'notify'])
+const ALLOWED_VISIBILITIES = new Set(['public', 'protected', 'private'])
 const RESERVED_FILES = new Set([
   'manifest.webmanifest',
   '_mortix_pwa_helper.js',
@@ -31,6 +32,7 @@ Options:
   --theme-color <hex>       Theme color (e.g. "#2563eb")
   --background-color <hex>  Splash background color (e.g. "#ffffff")
   --tags <list>             Comma-separated tags (e.g. "效率,笔记")
+  --visibility <value>      Initial visibility: public | protected | private
   --entry <rel-path>        HTML entry relative path (default: "index.html")
   --permissions <list>      Comma-separated permissions ("storage,notify")
   --no-strip-crossorigin    Do not strip crossorigin attributes from entry HTML
@@ -74,6 +76,7 @@ function parseArgs(argv) {
     ['--theme-color', 'themeColor'],
     ['--background-color', 'backgroundColor'],
     ['--tags', 'tags'],
+    ['--visibility', 'visibility'],
     ['--entry', 'entry'],
     ['--permissions', 'permissions'],
   ])
@@ -255,6 +258,12 @@ function validateAndNormalizeManifest(raw) {
     }
   }
 
+  if (raw.visibility !== undefined) {
+    if (typeof raw.visibility !== 'string' || !ALLOWED_VISIBILITIES.has(raw.visibility)) {
+      throw new Error('visibility must be one of: public, protected, private')
+    }
+  }
+
   let permissions
   if (raw.permissions !== undefined) {
     if (!Array.isArray(raw.permissions)) {
@@ -292,6 +301,9 @@ function validateAndNormalizeManifest(raw) {
   }
   if (tags !== undefined && tags.length > 0) {
     manifest.tags = tags
+  }
+  if (typeof raw.visibility === 'string') {
+    manifest.visibility = raw.visibility
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -373,6 +385,7 @@ async function main() {
     themeColor: cli.themeColor ?? config.themeColor,
     backgroundColor: cli.backgroundColor ?? config.backgroundColor,
     tags,
+    visibility: cli.visibility ?? config.visibility,
     entry,
     icons,
     files,

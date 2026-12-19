@@ -120,10 +120,12 @@ describe('validation utilities', () => {
       version: '1.0.0',
       description: 'Offline notes',
       tags: [' 效率 ', '笔记', '效率', ''],
+      visibility: 'protected',
       icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
       files: ['index.html'],
     })
     expect(manifest.tags).toEqual(['效率', '笔记'])
+    expect(manifest.visibility).toBe('protected')
 
     expect(() =>
       validateAppManifest({
@@ -137,6 +139,19 @@ describe('validation utilities', () => {
         files: ['index.html'],
       }),
     ).toThrow(/tags/)
+
+    expect(() =>
+      validateAppManifest({
+        schemaVersion: 1,
+        id: 'quick-notes',
+        name: '轻笔记',
+        version: '1.0.0',
+        description: 'Offline notes',
+        visibility: 'secret',
+        icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }],
+        files: ['index.html'],
+      }),
+    ).toThrow(/visibility/)
   })
 
   it('validates registry index and resolves relative manifestUrl and packageUrl', () => {
