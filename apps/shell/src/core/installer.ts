@@ -11,7 +11,7 @@ import {
   type InstallSourceType,
   type MortixAppManifest,
 } from '@mortix/sdk'
-import { getAppRouteBase, withBase } from './base-url.js'
+import { getAppRouteBase, rebaseDeploymentUrl, withBase } from './base-url.js'
 import { isIframeApp } from './app-mode.js'
 import { deleteInstalledApp, getInstalledApp, putInstalledApp } from './db.js'
 import { swError } from './pwa.js'
@@ -643,7 +643,8 @@ export async function checkAppUpdate(app: InstalledAppRecord): Promise<AppUpdate
     throw new Error('该应用由本地 ZIP 导入，请通过「发现与安装 → 导入本地 .zip」安装新版本')
   }
 
-  const preview = await fetchManifestPreview(app.sourceUrl, {
+  const sourceUrl = rebaseDeploymentUrl(app.sourceUrl) ?? app.sourceUrl
+  const preview = await fetchManifestPreview(sourceUrl, {
     forceZip: app.sourceType === 'zip',
   })
   if (preview.manifest.id !== app.id) {

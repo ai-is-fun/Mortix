@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hashPassword, sha256Hex, verifyPassword } from '../src/utils.js'
+import { hashPassword, resolveRequestOrigin, sha256Hex, verifyPassword } from '../src/utils.js'
 
 describe('worker auth crypto utils', () => {
   it('hashes and verifies passwords with PBKDF2', async () => {
@@ -15,5 +15,33 @@ describe('worker auth crypto utils', () => {
     const digest = await sha256Hex('mortix')
     expect(digest).toBe('59d7888892481eb73c58dc6c9f45a750ca778a6075e99d88c20e559cbb7fdf7e')
     expect(await sha256Hex('mortix')).toBe(digest)
+  })
+})
+
+describe('request origin resolution behind reverse proxies', () => {
+  it('prefers X-Forwarded-Host and X-Forwarded-Proto over the internal request URL', () => {
+    const request = new Request('https://cf.example.com/api/apps', {
+      headers: {
+        'X-Forwarded-Host': 'eo.example.com, internal.example.com',
+        'X-Forwarded-Proto': 'https, http',
+      },
+    })
+    expect(resolveRequestOrigin(request)).toBe('https://eo.example.com')
+  })
+
+  it('supports RFC 7239 Forwarded headers', () => {
+    const request = new Request('https://cf.example.com/api/apps', {
+      headers: {
+        Forwarded: 'for=1.2.3.4;proto=https;host="eo.example.com"',
+      },
+    })
+    expect(resolveRequestOrigin(request)).toBe('https://eo.example.com')
+  })
+
+  it('falls back to the request origin for malformed forwarded hosts', () => {
+    const request = new Request('https://cf.example.com/api/apps', {
+      headers: { 'X-Forwarded-Host': 'evil.example.com/path' },
+    })
+    expect(resolveRequestOrigin(request)).toBe('https://cf.example.com')
   })
 })

@@ -1,4 +1,4 @@
-import { withBase } from '../core/base-url.js'
+import { rebaseDeploymentUrl, withBase } from '../core/base-url.js'
 import type {
   AdminApp,
   AdminSyncChangeListResponse,
@@ -27,6 +27,15 @@ export class ApiError extends Error {
 
 export function apiUrl(path: string): string {
   return withBase(path)
+}
+
+function normalizeAdminApp(app: AdminApp): AdminApp {
+  return {
+    ...app,
+    iconUrl: app.iconUrl ? rebaseDeploymentUrl(app.iconUrl) : app.iconUrl,
+    manifestUrl: rebaseDeploymentUrl(app.manifestUrl) ?? app.manifestUrl,
+    packageUrl: rebaseDeploymentUrl(app.packageUrl) ?? app.packageUrl,
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -167,7 +176,7 @@ export async function replaceUserGrants(userId: string, appIds: string[]): Promi
 
 export async function listApps(): Promise<AdminApp[]> {
   const data = await request<{ apps: AdminApp[] }>('/api/admin/apps')
-  return data.apps
+  return data.apps.map(normalizeAdminApp)
 }
 
 export function uploadApp(
@@ -200,7 +209,7 @@ export function uploadApp(
       }
       if (xhr.status >= 200 && xhr.status < 300) {
         const app = (payload as { app?: AdminApp } | null)?.app
-        if (app) resolve(app)
+        if (app) resolve(normalizeAdminApp(app))
         else reject(new ApiError(xhr.status, '上传成功但响应格式异常', 'invalid_response'))
         return
       }
@@ -219,7 +228,7 @@ export async function updateApp(
     method: 'PATCH',
     body: JSON.stringify(patch),
   })
-  return data.app
+  return normalizeAdminApp(data.app)
 }
 
 export async function deleteApp(appId: string): Promise<void> {

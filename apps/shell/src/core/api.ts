@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { MortixAccount } from '@mortix/sdk'
-import { getMortixBasePath } from './base-url.js'
+import { getMortixBasePath, rebaseDeploymentUrl } from './base-url.js'
 
 export type CloudAppVisibility = 'public' | 'protected' | 'private'
 
@@ -166,10 +166,20 @@ export async function logoutAccount(): Promise<void> {
   }
 }
 
+export function normalizeCloudAppUrls(app: CloudApp): CloudApp {
+  const iconUrl = app.iconUrl ? rebaseDeploymentUrl(app.iconUrl) : app.iconUrl
+  return {
+    ...app,
+    iconUrl,
+    manifestUrl: rebaseDeploymentUrl(app.manifestUrl) ?? app.manifestUrl,
+    packageUrl: rebaseDeploymentUrl(app.packageUrl) ?? app.packageUrl,
+  }
+}
+
 export async function fetchCloudApps(): Promise<CloudApp[]> {
   const data = await apiJson<{ apps: CloudApp[] }>('/api/apps')
   authServiceAvailable.value = true
-  return Array.isArray(data.apps) ? data.apps : []
+  return Array.isArray(data.apps) ? data.apps.map(normalizeCloudAppUrls) : []
 }
 
 export interface UrlMetaResult {

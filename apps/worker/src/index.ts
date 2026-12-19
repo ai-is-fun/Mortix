@@ -1,5 +1,5 @@
 import type { Env } from './types.js'
-import { errorResponse, HttpError } from './utils.js'
+import { errorResponse, HttpError, resolveRequestOrigin } from './utils.js'
 import {
   handleLogin,
   handleLogout,
@@ -208,13 +208,16 @@ async function handleStatic(request: Request, env: Env, url: URL): Promise<Respo
     return new Response('Mortix Worker: 未绑定静态资源 ASSETS', { status: 404 })
   }
   if (url.pathname === '/p' || url.pathname === '/p/') {
-    const target = new URL('/my/', url.origin)
-    target.search = url.search
-    return Response.redirect(target.toString(), 302)
+    return new Response(null, {
+      status: 302,
+      headers: { Location: `/my/${url.search}` },
+    })
   }
   if (url.pathname === '/my' || url.pathname === '/admin') {
-    const target = new URL(`${url.pathname}/${url.search}`, url.origin)
-    return Response.redirect(target.toString(), 302)
+    return new Response(null, {
+      status: 302,
+      headers: { Location: `${url.pathname}/${url.search}` },
+    })
   }
   const routePrefix = url.pathname.startsWith('/admin/')
     ? '/admin'
@@ -226,7 +229,8 @@ async function handleStatic(request: Request, env: Env, url: URL): Promise<Respo
     if (assetResponse.status !== 404) return assetResponse
     const lastSegment = url.pathname.slice(url.pathname.lastIndexOf('/') + 1)
     if (url.pathname.endsWith('/') || !lastSegment.includes('.')) {
-      const indexRequest = new Request(new URL(`${routePrefix}/index.html`, url.origin).toString(), {
+      const publicOrigin = resolveRequestOrigin(request) || url.origin
+      const indexRequest = new Request(new URL(`${routePrefix}/index.html`, publicOrigin).toString(), {
         method: 'GET',
         headers: request.headers,
       })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledAppRecord } from '@mortix/sdk'
-import { getMortixBasePath } from '../base-url.js'
+import { getMortixBasePath, rebaseDeploymentUrl } from '../base-url.js'
 import {
   buildAppWebManifest,
   buildLegacyFallbackRecord,
@@ -48,6 +48,43 @@ describe('SW virtual-host helpers', () => {
     expect(getMortixBasePath('/proxy/4173/')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/my/')).toBe('/proxy/4173/')
     expect(getMortixBasePath('/proxy/4173/admin/')).toBe('/proxy/4173/')
+  })
+
+  it('rebases deployment API URLs onto the current page origin behind reverse proxies', () => {
+    expect(
+      rebaseDeploymentUrl(
+        'https://cf.example.com/api/apps/quick-notes/package.zip?x=1#hash',
+        { origin: 'https://eo.example.com', basePath: '/' },
+      ),
+    ).toBe('https://eo.example.com/api/apps/quick-notes/package.zip?x=1#hash')
+    expect(
+      rebaseDeploymentUrl('/api/apps/quick-notes/mortix-manifest.json', {
+        origin: 'https://eo.example.com',
+        basePath: '/',
+      }),
+    ).toBe('https://eo.example.com/api/apps/quick-notes/mortix-manifest.json')
+    expect(
+      rebaseDeploymentUrl('https://cf.example.com/api/apps/quick-notes/package.zip', {
+        origin: 'https://eo.example.com',
+        basePath: '/proxy/4173/',
+      }),
+    ).toBe('https://eo.example.com/api/apps/quick-notes/package.zip')
+  })
+
+  it('keeps external and unrelated URLs unchanged', () => {
+    expect(
+      rebaseDeploymentUrl('https://cdn.example.com/apps/quick-notes.zip', {
+        origin: 'https://eo.example.com',
+        basePath: '/',
+      }),
+    ).toBe('https://cdn.example.com/apps/quick-notes.zip')
+    expect(
+      rebaseDeploymentUrl('https://cf.example.com/store/apps/quick-notes/mortix-manifest.json', {
+        origin: 'https://eo.example.com',
+        basePath: '/',
+      }),
+    ).toBe('https://cf.example.com/store/apps/quick-notes/mortix-manifest.json')
+    expect(rebaseDeploymentUrl(null, { origin: 'https://eo.example.com' })).toBeNull()
   })
 
   it('parses /p/<appId> routes under root and subpath base paths', () => {

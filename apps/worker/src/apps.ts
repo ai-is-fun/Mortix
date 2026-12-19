@@ -10,6 +10,7 @@ import {
   jsonResponse,
   randomId,
   readJson,
+  resolveRequestOrigin,
   safeJsonParse,
   sha256HexFromBytes,
 } from './utils.js'
@@ -171,7 +172,7 @@ function buildAppView(
   access: AccessInfo,
 ): Record<string, unknown> {
   const manifest = safeJsonParse<MortixAppManifest | null>(row.manifest_json, null)
-  const origin = new URL(request.url).origin
+  const origin = resolveRequestOrigin(request)
   const base = `${origin}/api/apps/${encodeURIComponent(row.id)}`
   const iconUrl = row.icon_key
     ? `${base}/icon?v=${encodeURIComponent(row.version)}`

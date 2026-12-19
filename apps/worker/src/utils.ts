@@ -204,6 +204,71 @@ export function isSecureRequest(request: Request): boolean {
   }
 }
 
+function firstHeaderValue(value: string | null): string | undefined {
+  if (!value) return undefined
+  const first = value.split(',')[0]?.trim()
+  return first || undefined
+}
+
+function parseForwardedHeader(value: string | null): { host?: string; proto?: string } {
+  const first = firstHeaderValue(value)
+  if (!first) return {}
+  const result: { host?: string; proto?: string } = {}
+  for (const part of first.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx < 0) continue
+    const key = part.slice(0, idx).trim().toLowerCase()
+    let val = part.slice(idx + 1).trim()
+    if (val.startsWith('"') && val.endsWith('"')) {
+      val = val.slice(1, -1)
+    }
+    if (key === 'host') result.host = val
+    else if (key === 'proto') result.proto = val.toLowerCase()
+  }
+  return result
+}
+
+function normalizeForwardedHost(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  const trimmed = value.trim()
+  if (!trimmed || /[\s/\\@?#]/.test(trimmed)) return undefined
+  try {
+    const parsed = new URL(`http://${trimmed}`)
+    if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+      return undefined
+    }
+    return parsed.host.toLowerCase()
+  } catch {
+    return undefined
+  }
+}
+
+export function resolveRequestOrigin(request: Request): string {
+  let fallback: URL
+  try {
+    fallback = new URL(request.url)
+  } catch {
+    return ''
+  }
+
+  const forwarded = parseForwardedHeader(request.headers.get('Forwarded'))
+  const host = normalizeForwardedHost(
+    firstHeaderValue(request.headers.get('X-Forwarded-Host')) ?? forwarded.host,
+  )
+  const protoRaw = (
+    firstHeaderValue(request.headers.get('X-Forwarded-Proto')) ??
+    forwarded.proto ??
+    ''
+  ).toLowerCase()
+  const proto = protoRaw === 'http' || protoRaw === 'https' ? protoRaw : fallback.protocol.slice(0, -1)
+  if (!host) return fallback.origin
+  try {
+    return new URL(`${proto}://${host}`).origin
+  } catch {
+    return fallback.origin
+  }
+}
+
 export function safeJsonParse<T = unknown>(raw: string | null | undefined, fallback: T): T {
   if (raw === null || raw === undefined || raw === '') return fallback
   try {

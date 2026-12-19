@@ -19,3 +19,34 @@ export function getAppRouteBase(appId: string): string {
   return `${getMortixBasePath()}${prefix}${appId}/`
 }
 
+function isDeploymentApiPath(pathname: string, basePath: string): boolean {
+  const base = basePath.endsWith('/') ? basePath : `${basePath}/`
+  const prefixes = [`${base}api/apps/`]
+  if (base !== '/') prefixes.push('/api/apps/')
+  return prefixes.some((prefix) => pathname.startsWith(prefix))
+}
+
+export function rebaseDeploymentUrl(
+  rawUrl: string | null | undefined,
+  options?: { origin?: string; basePath?: string },
+): string | null {
+  if (!rawUrl) return rawUrl ?? null
+  const origin =
+    options?.origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
+  if (!origin || origin === 'null') return rawUrl
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl, origin)
+  } catch {
+    return rawUrl
+  }
+  const basePath = options?.basePath ?? getMortixBasePath()
+  if (!isDeploymentApiPath(parsed.pathname, basePath)) {
+    return rawUrl
+  }
+  if (parsed.origin === origin) {
+    return parsed.toString()
+  }
+  return `${origin}${parsed.pathname}${parsed.search}${parsed.hash}`
+}
+

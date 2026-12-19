@@ -11,6 +11,7 @@ import {
   currentUser,
   fetchCloudApps,
   fetchUrlMeta,
+  normalizeCloudAppUrls,
   type CloudApp,
   type CloudAppVisibility,
 } from '../core/api.js'
@@ -232,7 +233,7 @@ function readCloudAppsCache(): CloudAppsCache | null {
     if (!Array.isArray(parsed.apps)) return null
     return {
       userId: typeof parsed.userId === 'string' ? parsed.userId : null,
-      apps: parsed.apps as CloudApp[],
+      apps: (parsed.apps as CloudApp[]).map(normalizeCloudAppUrls),
       cachedAt: typeof parsed.cachedAt === 'number' ? parsed.cachedAt : 0,
     }
   } catch {

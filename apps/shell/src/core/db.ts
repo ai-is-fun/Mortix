@@ -4,6 +4,7 @@ import {
   type InstalledAppRecord,
   type MortixRegistryIndex,
 } from '@mortix/sdk'
+import { rebaseDeploymentUrl } from './base-url.js'
 const LEGACY_LOCALHOST_REGISTRY_URL = 'http://localhost:4174/registry.json'
 
 export interface RegistryRecord {
@@ -56,13 +57,19 @@ export function openMetaDb(): Promise<IDBDatabase> {
   return dbPromise
 }
 
+function normalizeInstalledAppRecord(record: InstalledAppRecord): InstalledAppRecord {
+  const sourceUrl = rebaseDeploymentUrl(record.sourceUrl)
+  if (!sourceUrl || sourceUrl === record.sourceUrl) return record
+  return { ...record, sourceUrl }
+}
+
 export async function listInstalledApps(): Promise<InstalledAppRecord[]> {
   const db = await openMetaDb()
   return new Promise<InstalledAppRecord[]>((resolve, reject) => {
     const tx = db.transaction('apps', 'readonly')
     const req = tx.objectStore('apps').getAll()
     req.onsuccess = () => {
-      const items = (req.result as InstalledAppRecord[]) ?? []
+      const items = ((req.result as InstalledAppRecord[]) ?? []).map(normalizeInstalledAppRecord)
       items.sort((a, b) => b.updatedAt - a.updatedAt)
       resolve(items)
     }
@@ -75,7 +82,10 @@ export async function getInstalledApp(id: string): Promise<InstalledAppRecord | 
   return new Promise<InstalledAppRecord | undefined>((resolve, reject) => {
     const tx = db.transaction('apps', 'readonly')
     const req = tx.objectStore('apps').get(id)
-    req.onsuccess = () => resolve(req.result as InstalledAppRecord | undefined)
+    req.onsuccess = () => {
+      const record = req.result as InstalledAppRecord | undefined
+      resolve(record ? normalizeInstalledAppRecord(record) : undefined)
+    }
     req.onerror = () => reject(req.error ?? new Error('读取应用记录失败'))
   })
 }
