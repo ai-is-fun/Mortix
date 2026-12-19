@@ -112,7 +112,7 @@ export function createShellUpdateController(
         if (!controllerBehindPage) {
           setState({
             phase: 'downloading',
-            message: '发现 Mortix 新版本，正在下载更新...',
+            message: '发现新版本，正在下载更新...',
           })
         }
       } else if (worker.state === 'installed' || worker.state === 'activating') {
@@ -151,7 +151,7 @@ export function createShellUpdateController(
         if (!controllerBehindPage) {
           setState({
             phase: 'error',
-            message: 'Mortix 更新失败，将在网络恢复后重试',
+            message: '更新失败，将在网络恢复后重试',
           })
           if (errorTimer !== null) {
             clearTimeout(errorTimer)
@@ -173,7 +173,7 @@ export function createShellUpdateController(
       if (!controllerBehindPage) {
         setState({
           phase: 'activating',
-          message: '发现 Mortix 新版本，正在应用更新...',
+          message: '发现新版本，正在应用更新...',
         })
       }
       reg.waiting.postMessage({ type: 'SKIP_WAITING' })
@@ -228,7 +228,7 @@ export function createShellUpdateController(
       if (lastReload !== null && now() - lastReload < reloadGuardMs) {
         setState({
           phase: 'updated',
-          message: 'Mortix 已更新到最新版本，请刷新页面以应用',
+          message: '已更新到最新版本，请刷新页面以应用',
           autoReloadSuppressed: true,
         })
         return
@@ -243,8 +243,8 @@ export function createShellUpdateController(
         phase: 'updated',
         ...(targetVer ? { targetVersion: targetVer } : {}),
         message: targetVer
-          ? `Mortix 已更新至 v${targetVer}，即将自动刷新页面...`
-          : 'Mortix 更新成功，即将自动刷新页面...',
+          ? `已更新至 v${targetVer}，即将自动刷新页面...`
+          : '更新成功，即将自动刷新页面...',
       })
 
       reloadTimer = setTimeout(() => {

@@ -128,7 +128,7 @@ describe('createShellUpdateController', () => {
     reg.triggerUpdateFound(worker)
     expect(states[states.length - 1]).toEqual({
       phase: 'downloading',
-      message: '发现 Mortix 新版本，正在下载更新...',
+      message: '发现新版本，正在下载更新...',
     })
 
     worker.setState('installed')
@@ -146,7 +146,7 @@ describe('createShellUpdateController', () => {
     expect(states[states.length - 1]).toEqual({
       phase: 'updated',
       targetVersion: '0.2.0',
-      message: 'Mortix 已更新至 v0.2.0，即将自动刷新页面...',
+      message: '已更新至 v0.2.0，即将自动刷新页面...',
     })
 
     expect(reload).not.toHaveBeenCalled()
@@ -201,7 +201,7 @@ describe('createShellUpdateController', () => {
     reg.triggerUpdateFound(nextWorker)
     expect(states[states.length - 1]).toEqual({
       phase: 'downloading',
-      message: '发现 Mortix 新版本，正在下载更新...',
+      message: '发现新版本，正在下载更新...',
     })
 
     nextWorker.setState('installed')
@@ -217,7 +217,7 @@ describe('createShellUpdateController', () => {
     expect(states[states.length - 1]).toEqual({
       phase: 'updated',
       targetVersion: '0.3.0',
-      message: 'Mortix 已更新至 v0.3.0，即将自动刷新页面...',
+      message: '已更新至 v0.3.0，即将自动刷新页面...',
     })
 
     await vi.advanceTimersByTimeAsync(SHELL_AUTO_RELOAD_DELAY_MS)
@@ -284,7 +284,7 @@ describe('createShellUpdateController', () => {
     expect(states).toEqual([
       {
         phase: 'activating',
-        message: '发现 Mortix 新版本，正在应用更新...',
+        message: '发现新版本，正在应用更新...',
       },
     ])
 
@@ -317,7 +317,7 @@ describe('createShellUpdateController', () => {
 
     expect(states[states.length - 1]).toEqual({
       phase: 'error',
-      message: 'Mortix 更新失败，将在网络恢复后重试',
+      message: '更新失败，将在网络恢复后重试',
     })
 
     await vi.advanceTimersByTimeAsync(SHELL_ERROR_DISMISS_MS)
@@ -348,7 +348,7 @@ describe('createShellUpdateController', () => {
     expect(states).toEqual([
       {
         phase: 'updated',
-        message: 'Mortix 已更新到最新版本，请刷新页面以应用',
+        message: '已更新到最新版本，请刷新页面以应用',
         autoReloadSuppressed: true,
       },
     ])
@@ -409,7 +409,7 @@ describe('createShellUpdateController', () => {
     reg.triggerUpdateFound(secondWorker)
     expect(states[states.length - 1]).toEqual({
       phase: 'downloading',
-      message: '发现 Mortix 新版本，正在下载更新...',
+      message: '发现新版本，正在下载更新...',
     })
 
     secondWorker.setState('installed')
@@ -417,7 +417,7 @@ describe('createShellUpdateController', () => {
     await controller.handleControllerChange()
     expect(states[states.length - 1]).toEqual({
       phase: 'updated',
-      message: 'Mortix 更新成功，即将自动刷新页面...',
+      message: '更新成功，即将自动刷新页面...',
     })
 
     await vi.advanceTimersByTimeAsync(SHELL_AUTO_RELOAD_DELAY_MS)

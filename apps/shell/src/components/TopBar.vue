@@ -18,6 +18,7 @@ const props = defineProps<{
   installedCount: number
   themeMode: ThemeMode
   user: MortixAccount | null
+  authLoading: boolean
 }>()
 
 const emit = defineEmits<{
@@ -306,9 +307,12 @@ onBeforeUnmount(() => {
           id="btn-login"
           type="button"
           class="btn btn-sm btn-primary"
+          :disabled="authLoading"
+          :aria-busy="authLoading"
           @click="emit('login')"
         >
-          登录
+          <span v-if="authLoading" class="btn-spinner" aria-hidden="true" />
+          {{ authLoading ? '加载中...' : '登录' }}
         </button>
       </div>
     </div>
@@ -485,6 +489,22 @@ onBeforeUnmount(() => {
   background: var(--bg-subtle);
   border-color: var(--border-strong);
   color: var(--text-primary);
+}
+
+.btn-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  flex-shrink: 0;
+  animation: topbar-spin 0.75s linear infinite;
+}
+
+@keyframes topbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .account-menu {

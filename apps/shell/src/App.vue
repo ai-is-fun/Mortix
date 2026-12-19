@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord, MortixAccount, MortixAppManifest, ThemeMode } from '@mortix/sdk'
 import {
+  authInitialized,
   currentUser,
   logoutAccount,
   refreshAuth,
@@ -357,6 +358,7 @@ onBeforeUnmount(() => {
       :installed-count="installedApps.length"
       :theme-mode="themeMode"
       :user="currentUser"
+      :auth-loading="!authInitialized"
       @home="handleHome"
       @update:active-tab="handleTabChange"
       @change-theme="handleChangeTheme"
