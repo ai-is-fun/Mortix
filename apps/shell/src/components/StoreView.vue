@@ -1252,6 +1252,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
+}
+
+.field-row .field {
   flex: 1 1 220px;
 }
 
@@ -1719,6 +1722,10 @@ onMounted(() => {
 
   .field-row {
     flex-direction: column;
+  }
+
+  .field-row .field {
+    flex: 0 0 auto;
   }
 
   .url-field-row .btn {
