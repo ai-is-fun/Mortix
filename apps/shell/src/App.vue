@@ -47,7 +47,7 @@ import type { PreparedZipPackage } from './core/zip.js'
 import {
   applyLauncherOrder,
   persistLauncherOrder,
-  readCachedLauncherOrderSync,
+  readLocalLauncherOrder,
   syncLauncherOrderOnAuth,
 } from './core/launcher-order.js'
 import AdminModal from './components/AdminModal.vue'
@@ -76,7 +76,7 @@ const HOST_MENU_DETECTION_TIMEOUT_MS = 1200
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
 const activeApp = ref<InstalledAppRecord | null>(null)
-const launcherOrder = ref<string[]>(readCachedLauncherOrderSync())
+const launcherOrder = ref<string[]>([])
 let launcherOrderSeq = 0
 const showDiscoverModal = ref(false)
 const showAdminModal = ref(false)
@@ -304,9 +304,7 @@ async function reloadLauncherOrder() {
   try {
     const result = await syncLauncherOrderOnAuth(currentUser.value)
     if (seq !== launcherOrderSeq) return
-    if (result.orderIds.length > 0 || launcherOrder.value.length === 0) {
-      launcherOrder.value = result.orderIds
-    }
+    launcherOrder.value = result.orderIds
   } catch {
     // 离线或本地存储不可用时保留当前排序
   }
@@ -697,8 +695,9 @@ onMounted(async () => {
   try {
     registries.value = await pruneLegacyRegistries()
     autoUpdateApps.value = await getAutoUpdateApps()
-    await reloadApps()
-    await reloadLauncherOrder()
+    const [apps, order] = await Promise.all([listInstalledApps(), readLocalLauncherOrder()])
+    installedApps.value = apps
+    launcherOrder.value = order
   } catch (err) {
     pushToast(
       err instanceof Error ? err.message : '初始化本地存储失败',

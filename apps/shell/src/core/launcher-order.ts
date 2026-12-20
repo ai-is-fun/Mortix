@@ -1,5 +1,5 @@
 import type { InstalledAppRecord, MortixAccount } from '@mortix/sdk'
-import { ApiError, apiJson } from './api.js'
+import { apiJson } from './api.js'
 import { getSetting, setSetting } from './db.js'
 
 export interface LauncherOrderResponse {
@@ -8,62 +8,7 @@ export interface LauncherOrderResponse {
   updatedAt: number | null
 }
 
-const LAUNCHER_ORDER_CACHE_KEY = 'mortix:launcher-order:cache'
-
-export interface LauncherOrderCacheSnapshot {
-  userId: string | null
-  appIds: string[]
-}
-
-function localSettingKey(userId: string | null): string {
-  return `launcherOrder:${userId ? `user:${userId}` : 'anon'}`
-}
-
-function getCacheStorage(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
-}
-
-export function readCachedLauncherOrderSnapshot(): LauncherOrderCacheSnapshot | null {
-  const storage = getCacheStorage()
-  if (!storage) return null
-  try {
-    const raw = storage.getItem(LAUNCHER_ORDER_CACHE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    const record = parsed as { userId?: unknown; appIds?: unknown }
-    return {
-      userId: typeof record.userId === 'string' ? record.userId : null,
-      appIds: normalizeOrderIds(record.appIds),
-    }
-  } catch {
-    return null
-  }
-}
-
-export function readCachedLauncherOrderSync(): string[] {
-  return readCachedLauncherOrderSnapshot()?.appIds ?? []
-}
-
-export function writeCachedLauncherOrderSync(
-  userId: string | null,
-  appIds: string[],
-): void {
-  const storage = getCacheStorage()
-  if (!storage) return
-  try {
-    storage.setItem(
-      LAUNCHER_ORDER_CACHE_KEY,
-      JSON.stringify({ userId, appIds: normalizeOrderIds(appIds) }),
-    )
-  } catch {
-    // 隐私模式或存储不可用时忽略同步缓存
-  }
-}
+const LAUNCHER_ORDER_SETTING_KEY = 'launcherOrder'
 
 function normalizeOrderIds(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
@@ -79,22 +24,17 @@ function normalizeOrderIds(raw: unknown): string[] {
   return result
 }
 
-export async function readLocalLauncherOrder(userId: string | null): Promise<string[]> {
+export async function readLocalLauncherOrder(): Promise<string[]> {
   try {
-    return normalizeOrderIds(await getSetting<unknown>(localSettingKey(userId)))
+    return normalizeOrderIds(await getSetting<unknown>(LAUNCHER_ORDER_SETTING_KEY))
   } catch {
     return []
   }
 }
 
-export async function writeLocalLauncherOrder(
-  userId: string | null,
-  appIds: string[],
-): Promise<void> {
-  const normalized = normalizeOrderIds(appIds)
-  writeCachedLauncherOrderSync(userId, normalized)
+export async function writeLocalLauncherOrder(appIds: string[]): Promise<void> {
   try {
-    await setSetting(localSettingKey(userId), normalized)
+    await setSetting(LAUNCHER_ORDER_SETTING_KEY, normalizeOrderIds(appIds))
   } catch {
     // 本地存储不可用时仅影响离线缓存，不影响当前会话排序
   }
@@ -139,76 +79,50 @@ export interface LauncherOrderSyncResult {
 
 /**
  * 登录态变化时同步启动台排序：
- * - 未登录：使用匿名本地排序
- * - 登录：云端优先；云端为空时上传本地排序（优先该用户本地缓存，其次匿名顺序）
- * - 网络异常：退回本地缓存，不影响启动台使用
+ * - 未登录：直接使用 IndexedDB 中的本地排序
+ * - 登录：云端优先；云端为空时上传本地排序
+ * - 网络异常：退回本地排序，不影响启动台使用
  */
 export async function syncLauncherOrderOnAuth(
   user: MortixAccount | null,
 ): Promise<LauncherOrderSyncResult> {
-  const snapshot = readCachedLauncherOrderSnapshot()
+  const localIds = await readLocalLauncherOrder()
   if (!user) {
-    const anonOrder = await readLocalLauncherOrder(null)
-    if (anonOrder.length > 0) {
-      writeCachedLauncherOrderSync(null, anonOrder)
-      return { userId: null, orderIds: anonOrder }
-    }
-    if (snapshot && snapshot.appIds.length > 0) {
-      return { userId: snapshot.userId, orderIds: snapshot.appIds }
-    }
-    return { userId: null, orderIds: [] }
-  }
-  let cachedUserOrder = await readLocalLauncherOrder(user.id)
-  if (cachedUserOrder.length === 0 && snapshot?.userId === user.id) {
-    cachedUserOrder = snapshot.appIds
+    return { userId: null, orderIds: localIds }
   }
   try {
     const cloudIds = await fetchCloudLauncherOrder()
     if (cloudIds.length > 0) {
-      await writeLocalLauncherOrder(user.id, cloudIds)
+      await writeLocalLauncherOrder(cloudIds)
       return { userId: user.id, orderIds: cloudIds }
     }
-    const candidate =
-      cachedUserOrder.length > 0 ? cachedUserOrder : await readLocalLauncherOrder(null)
-    if (candidate.length > 0) {
-      await writeLocalLauncherOrder(user.id, candidate)
+    if (localIds.length > 0) {
       try {
-        await saveCloudLauncherOrder(candidate)
+        await saveCloudLauncherOrder(localIds)
       } catch {
         // 上传失败时保留本地排序，下次拖拽或登录时会继续同步
       }
-      return { userId: user.id, orderIds: candidate }
+      return { userId: user.id, orderIds: localIds }
     }
-    await writeLocalLauncherOrder(user.id, [])
     return { userId: user.id, orderIds: [] }
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) {
-      const anonOrder = await readLocalLauncherOrder(null)
-      return {
-        userId: null,
-        orderIds: anonOrder.length > 0 ? anonOrder : (snapshot?.appIds ?? []),
-      }
-    }
-    return {
-      userId: user.id,
-      orderIds:
-        cachedUserOrder.length > 0 ? cachedUserOrder : await readLocalLauncherOrder(null),
-    }
+  } catch {
+    return { userId: user.id, orderIds: localIds }
   }
 }
 
 /**
- * 拖拽排序后保存：始终写入本地缓存；登录状态下同步写入云端。
+ * 拖拽排序后保存：始终写入 IndexedDB 本地排序；登录状态下同步写入云端。
  * 返回 false 表示云端同步失败（本地已保存）。
  */
 export async function persistLauncherOrder(
   user: MortixAccount | null,
   orderIds: string[],
 ): Promise<boolean> {
-  await writeLocalLauncherOrder(user?.id ?? null, orderIds)
+  const normalized = normalizeOrderIds(orderIds)
+  await writeLocalLauncherOrder(normalized)
   if (!user) return true
   try {
-    await saveCloudLauncherOrder(orderIds)
+    await saveCloudLauncherOrder(normalized)
     return true
   } catch {
     return false
