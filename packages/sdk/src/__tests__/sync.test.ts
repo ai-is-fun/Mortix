@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createMortixSyncEngine } from '../sync.js'
+import { createMortixSyncEngine, resolveMortixApiBase } from '../sync.js'
 import type { MortixAccount, MortixSyncPushChange } from '../types.js'
 
 const account: MortixAccount = {
@@ -94,7 +94,67 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('resolveMortixApiBase', () => {
+  it('resolves the API base for shell, admin, my and standalone app routes', () => {
+    expect(resolveMortixApiBase({ pathname: '/' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/my/' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/my' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/admin/' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/shell/' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/p/quick-notes/' })).toBe('')
+    expect(resolveMortixApiBase({ pathname: '/proxy/4173/my/' })).toBe('/proxy/4173')
+    expect(resolveMortixApiBase({ pathname: '/proxy/4173/admin/' })).toBe('/proxy/4173')
+    expect(resolveMortixApiBase({ pathname: '/proxy/4173/p/quick-notes/' })).toBe('/proxy/4173')
+  })
+})
+
 describe('Mortix sync engine', () => {
+  it('uses explicit apiBase for API requests', async () => {
+    const appId = nextAppId()
+    const requested: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const urlStr =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        requested.push(urlStr)
+        if (urlStr.endsWith('/api/auth/me')) {
+          return jsonResponse({ ok: true, authenticated: true, user: account })
+        }
+        return jsonResponse({
+          ok: true,
+          appId,
+          acceptedEventIds: [],
+          accepted: [],
+          conflicts: [],
+          serverSeq: 0,
+        })
+      }),
+    )
+    const engine = createMortixSyncEngine({
+      appId,
+      apiBase: '/proxy/4173/',
+      autoFlush: false,
+    })
+    await engine.flush()
+    expect(requested[0]).toBe('/proxy/4173/api/auth/me')
+  })
+
+  it('dedupes concurrent /api/auth/me requests', async () => {
+    const appId = nextAppId()
+    const { fetchMock } = installFetchMock({ loggedIn: true })
+    const engine = createMortixSyncEngine({ appId, autoFlush: false })
+
+    await Promise.all([engine.status(), engine.status(), engine.status()])
+
+    const meCalls = fetchMock.mock.calls.filter(([input]) => {
+      const urlStr =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      return urlStr.endsWith('/api/auth/me')
+    })
+    expect(meCalls).toHaveLength(1)
+  })
+
   it('queues changes into outbox, flushes to push API, and tracks server revisions', async () => {
     const appId = nextAppId()
     const { pushBodies } = installFetchMock({ loggedIn: true })
