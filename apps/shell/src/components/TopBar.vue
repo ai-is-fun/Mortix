@@ -317,7 +317,9 @@ onBeforeUnmount(() => {
             :aria-label="authLoading ? '正在检查登录状态' : '登录'"
             @click="emit('login')"
           >
+            <span v-if="authLoading" class="account-spinner" aria-hidden="true" />
             <svg
+              v-else
               aria-hidden="true"
               viewBox="0 0 24 24"
               width="17"
@@ -540,6 +542,15 @@ onBeforeUnmount(() => {
   text-align: center;
   box-shadow: 0 0 0 2px var(--bg-canvas);
   pointer-events: none;
+}
+
+.account-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  animation: topbar-spin 0.75s linear infinite;
 }
 
 @keyframes topbar-spin {
