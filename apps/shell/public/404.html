@@ -147,7 +147,7 @@
       <div class="badge" id="mortix-badge">Mortix</div>
       <h1 id="mortix-title">页面未找到或应用尚未安装</h1>
       <p id="mortix-desc">
-        当前访问的路径不存在，或者对应子应用尚未在当前浏览器中完成离线安装。请先进入 Mortix 应用中心安装应用。
+        当前访问的路径不存在，或者对应子应用尚未在当前浏览器中完成离线安装。请先进入 Mortix 启动台添加应用。
       </p>
       <div id="mortix-note" class="error-note" hidden></div>
       <div id="mortix-actions" class="actions">
@@ -559,10 +559,10 @@
             'Mortix',
             '页面未找到',
             '页面未找到 - Mortix',
-            ['当前访问的路径不存在，或尚未被 Mortix 应用中心托管。你可以返回 Mortix 继续使用。'],
+            ['当前访问的路径不存在，或尚未被 Mortix 启动台托管。你可以返回 Mortix 启动台继续使用。'],
             ''
           );
-          setActions([makeLink(shellHref, '返回 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+          setActions([makeLink(shellHref, '返回 Mortix 启动台', 'btn', 'mortix-shell-link')]);
         }
 
         function renderUninstalled(appId, basePath) {
@@ -578,7 +578,7 @@
             ],
             ''
           );
-          setActions([makeLink(shellHref, '前往 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+          setActions([makeLink(shellHref, '前往 Mortix 启动台', 'btn', 'mortix-shell-link')]);
         }
 
         function renderRuntimeUnsupported(appId, basePath) {
@@ -594,7 +594,7 @@
             ],
             ''
           );
-          setActions([makeLink(shellHref, '前往 Mortix 应用中心', 'btn', 'mortix-shell-link')]);
+          setActions([makeLink(shellHref, '前往 Mortix 启动台', 'btn', 'mortix-shell-link')]);
         }
 
         function renderRecoveryUi(appId, basePath, canonicalUrl, installedRecord, recoverKey, errorDetail) {

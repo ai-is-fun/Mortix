@@ -105,6 +105,7 @@ describe('resolveMortixApiBase', () => {
     expect(resolveMortixApiBase({ pathname: '/shell/' })).toBe('')
     expect(resolveMortixApiBase({ pathname: '/p/quick-notes/' })).toBe('')
     expect(resolveMortixApiBase({ pathname: '/proxy/4173/apps/' })).toBe('/proxy/4173')
+    expect(resolveMortixApiBase({ pathname: '/proxy/4173/apps' })).toBe('/proxy/4173')
     expect(resolveMortixApiBase({ pathname: '/proxy/4173/my/' })).toBe('/proxy/4173')
     expect(resolveMortixApiBase({ pathname: '/proxy/4173/admin/' })).toBe('/proxy/4173')
     expect(resolveMortixApiBase({ pathname: '/proxy/4173/p/quick-notes/' })).toBe('/proxy/4173')

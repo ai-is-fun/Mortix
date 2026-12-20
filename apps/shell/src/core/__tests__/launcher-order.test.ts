@@ -1,6 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InstalledAppRecord, MortixAccount } from '@mortix/sdk'
-import { applyLauncherOrder, syncLauncherOrderOnAuth } from '../launcher-order.js'
+import {
+  applyLauncherOrder,
+  persistLauncherOrder,
+  syncLauncherOrderOnAuth,
+} from '../launcher-order.js'
+
+const mockStore = vi.hoisted(() => new Map<string, unknown>())
+
+vi.mock('../db.js', () => ({
+  getSetting: vi.fn(async (key: string) => mockStore.get(key)),
+  setSetting: vi.fn(async (key: string, value: unknown) => {
+    mockStore.set(key, value)
+  }),
+}))
 
 function makeApp(id: string): InstalledAppRecord {
   return {
@@ -22,6 +35,24 @@ function makeApp(id: string): InstalledAppRecord {
   }
 }
 
+const user: MortixAccount = {
+  id: 'usr_1',
+  username: 'alice',
+  displayName: null,
+  role: 'user',
+}
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+beforeEach(() => {
+  mockStore.clear()
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -34,23 +65,63 @@ describe('launcher order helpers', () => {
     expect(ordered.map((app) => app.id)).toEqual(['c', 'a', 'b'])
   })
 
-  it('prefers cloud order when logged in', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        new Response(JSON.stringify({ ok: true, appIds: ['b', 'a'], updatedAt: 1 }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      ),
-    )
-    const user: MortixAccount = {
-      id: 'usr_1',
-      username: 'alice',
-      displayName: null,
-      role: 'user',
-    }
+  it('prefers cloud order when logged in and caches it locally', async () => {
+    mockStore.set('launcherOrder:user:usr_1', ['c'])
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true, appIds: ['b', 'a'], updatedAt: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+
     const result = await syncLauncherOrderOnAuth(user)
+
     expect(result.orderIds).toEqual(['b', 'a'])
+    expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['b', 'a'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('uploads local order when the cloud order is empty', async () => {
+    mockStore.set('launcherOrder:anon', ['c', 'a'])
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        return jsonResponse({ ok: true, appIds: ['c', 'a'], updatedAt: 2 })
+      }
+      return jsonResponse({ ok: true, appIds: [], updatedAt: null })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await syncLauncherOrderOnAuth(user)
+
+    expect(result.orderIds).toEqual(['c', 'a'])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PUT')
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      appIds: ['c', 'a'],
+    })
+    expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['c', 'a'])
+  })
+
+  it('uses anonymous local order when logged out', async () => {
+    mockStore.set('launcherOrder:anon', ['b'])
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await syncLauncherOrderOnAuth(null)
+
+    expect(result.orderIds).toEqual(['b'])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('saves local and cloud order after reorder and reports cloud failures', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true, appIds: ['b', 'a'], updatedAt: 3 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(persistLauncherOrder(user, ['b', 'a'])).resolves.toBe(true)
+    expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['b', 'a'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const failingFetch = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    vi.stubGlobal('fetch', failingFetch)
+    await expect(persistLauncherOrder(user, ['a', 'b'])).resolves.toBe(false)
+    expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['a', 'b'])
   })
 })

@@ -206,7 +206,7 @@ async function handleAddWebApp() {
     pushToast(
       created
         ? `「${record.manifest.name}」已添加为在线网址应用（iframe 嵌入，不支持离线）`
-        : '该网址应用已存在，已定位到我的应用',
+        : '该网址应用已存在，已定位到启动台',
       created ? 'success' : 'info',
       5000,
     )

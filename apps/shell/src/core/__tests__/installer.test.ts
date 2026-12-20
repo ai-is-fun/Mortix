@@ -147,7 +147,7 @@ function stubEnvironment(cache: Cache, events: string[], manifest: MortixAppMani
       hostname: 'mortix.example.com',
       port: '',
       origin: 'https://mortix.example.com',
-      pathname: '/my/',
+      pathname: '/apps/',
       search: '',
       hash: '',
     },

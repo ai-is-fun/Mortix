@@ -1019,7 +1019,7 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
       <p>
         本地存储中找不到应用 <code>${safeId}</code> 的缓存包。它可能尚未安装，或已被你从 Mortix 中卸载；你可以安全地删除此桌面快捷方式。
       </p>
-      <a class="btn" href="${shellHref}">返回 Mortix 应用中心</a>
+      <a class="btn" href="${shellHref}">返回 Mortix 启动台</a>
     </main>
   </body>
 </html>
@@ -1126,7 +1126,7 @@ export function renderCacheMissingPage(record: InstalledAppRecord, basePath = '/
       <div class="badge">Mortix 离线容器</div>
       <h1>离线资源缓存已缺失</h1>
       <p>
-        已检测到本地安装的应用「<code>${safeName}</code>」（<code>v${safeVersion}</code>），你的本地业务数据仍安全保留；但它的静态资源包可能已被系统或浏览器清理。请前往 Mortix 应用中心重新缓存后即可恢复使用。
+        已检测到本地安装的应用「<code>${safeName}</code>」（<code>v${safeVersion}</code>），你的本地业务数据仍安全保留；但它的静态资源包可能已被系统或浏览器清理。请前往 Mortix 启动台打开「添加应用」重新缓存后即可恢复使用。
       </p>
       <a class="btn" href="${shellHref}">前往 Mortix 重新缓存</a>
     </main>

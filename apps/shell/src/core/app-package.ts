@@ -284,7 +284,7 @@ export async function checkAppUpdateForRecord(
     app.sourceUrl.startsWith('local-zip://') ||
     !app.sourceUrl
   ) {
-    throw new Error('该应用由本地 ZIP 导入，请通过「发现与安装 → 导入本地 .zip」安装新版本')
+    throw new Error('该应用由本地 ZIP 导入，请通过「添加应用 → 手动安装 → 从 URL / ZIP 安装」导入新版 ZIP')
   }
 
   const sourceUrl = options?.sourceUrl ?? app.sourceUrl
