@@ -59,12 +59,14 @@ describe('worker schema auto-migration', () => {
       'sync_changes',
       'sync_records',
       'settings',
+      'user_launcher_order',
       'schema_migrations',
     ]) {
       expect(ddl.some((sql) => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`))).toBe(true)
     }
     expect(fake.applied.has('001_initial_schema')).toBe(true)
     expect(fake.applied.has('002_settings')).toBe(true)
+    expect(fake.applied.has('004_launcher_order')).toBe(true)
 
     const executedCount = fake.executed.length
     await ensureSchemaForDb(db)

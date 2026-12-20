@@ -6,7 +6,7 @@ import { SHELL_APP_VERSION } from '../core/pwa.js'
 const features = [
   {
     title: '即装即用',
-    desc: '通过应用中心、远程 URL 或本地 .zip 安装纯前端 Web 应用，无需改造成原生程序。',
+    desc: '通过「发现应用」弹窗从应用中心、第三方商店、远程 URL 或本地 .zip 安装纯前端 Web 应用，无需改造成原生程序。',
     icon: 'install',
   },
   {
@@ -62,8 +62,8 @@ const steps = [
         <div class="hero-actions">
           <a
             class="btn btn-primary hero-primary"
-            :href="withBase('my/')"
-            @click.prevent="navigateTo('my/')"
+            :href="withBase('apps/')"
+            @click.prevent="navigateTo('apps/')"
           >
             打开 Mortix
             <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -72,8 +72,8 @@ const steps = [
           </a>
           <a
             class="btn hero-secondary"
-            :href="withBase('my/?tab=store')"
-            @click.prevent="navigateTo('my/?tab=store')"
+            :href="withBase('apps/?discover=1')"
+            @click.prevent="navigateTo('apps/?discover=1')"
           >
             浏览应用中心
           </a>
@@ -104,9 +104,7 @@ const steps = [
               <span>Mortix</span>
             </div>
             <div class="mock-tabs">
-              <span class="active">我的应用</span>
-              <span>发现与安装</span>
-              <span>管理中心</span>
+              <span class="active">启动台</span>
             </div>
             <div class="mock-actions">
               <span class="mock-icon" />
@@ -115,7 +113,7 @@ const steps = [
           </div>
           <div class="mock-body">
             <div class="mock-heading">
-              <span class="mock-title">我的应用</span>
+              <span class="mock-title">启动台</span>
               <span class="mock-sub">3 个离线应用</span>
             </div>
             <div class="mock-grid">
@@ -136,8 +134,8 @@ const steps = [
               </div>
               <div class="mock-app mock-add">
                 <span class="mock-add-icon">+</span>
-                <strong>安装新应用</strong>
-                <small>应用中心 / URL / ZIP</small>
+                <strong>添加应用</strong>
+                <small>应用中心 / 商店 / 手动安装</small>
               </div>
             </div>
             <div class="mock-footer">
@@ -234,8 +232,8 @@ const steps = [
         </div>
         <a
           class="btn btn-primary cta-btn"
-          :href="withBase('my/')"
-          @click.prevent="navigateTo('my/')"
+          :href="withBase('apps/')"
+          @click.prevent="navigateTo('apps/')"
         >
           立即打开 Mortix
         </a>
@@ -839,11 +837,6 @@ const steps = [
   }
 
   .float-card {
-    display: none;
-  }
-
-  .mock-tabs span:nth-child(2),
-  .mock-tabs span:nth-child(3) {
     display: none;
   }
 

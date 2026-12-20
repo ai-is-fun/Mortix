@@ -1,10 +1,10 @@
 {
-  "id": "./my/",
+  "id": "./apps/",
   "name": "Mortix",
   "short_name": "Mortix",
   "description": "轻量纯前端 Web-App 插件容器与离线应用启动器",
-  "start_url": "./my/",
-  "scope": "./my/",
+  "start_url": "./apps/",
+  "scope": "./apps/",
   "display": "standalone",
   "theme_color": "#18181b",
   "background_color": "#f7f7f5",

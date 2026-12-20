@@ -399,7 +399,7 @@ Mortix 缓存的是**静态包**，不会把后端 API 也本地化离线。
 注意事项：
 
 - **版本是更新的唯一依据**：Mortix 通过 `manifest.version !== installed.version` 判断更新，发新版本前要同步提升 `package.json` 的 `version`（插件与界面版本徽标都从它读取），且 `id` 永远不能改；
-- **Release zip 的用法**：作为可下载的分发包，用户在 Mortix「发现与安装」里直接导入本地 `.zip`（无需 CORS）；若要通过 URL 远程安装/自动更新，则把它解压部署到支持 CORS 的 HTTPS 静态目录（或托管一个带 CORS 的 zip 直链），用目录 URL 或 zip URL 安装；
+- **Release zip 的用法**：作为可下载的分发包，用户在 Mortix「添加应用 → 手动安装」里直接导入本地 `.zip`（无需 CORS）；若要通过 URL 远程安装/自动更新，则把它解压部署到支持 CORS 的 HTTPS 静态目录（或托管一个带 CORS 的 zip 直链），用目录 URL 或 zip URL 安装；
 - **不要提交构建产物**：`dist/` 保持在 `.gitignore`，由 CI 构建打包；
 - **测试真实产物**：在 Mortix 壳中至少验证：容器内运行、深浅主题切换、刷新后配置保留、独立窗口 `/p/<appId>/` 数据互通、断网刷新、卸载清理，以及联网功能（若有）的 CORS 与默认地址。
 

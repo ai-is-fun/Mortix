@@ -241,7 +241,7 @@ export function buildPwaHelperScript(
   const appNameJson = JSON.stringify(record.manifest.name)
   const baseJson = JSON.stringify(base)
   const scopeJson = JSON.stringify(getAppScopePath(record.id, base))
-  const shellHomeJson = JSON.stringify(`${base}my/`)
+  const shellHomeJson = JSON.stringify(`${base}apps/`)
   const shellBuildIdJson = JSON.stringify(shellInfo.buildId ?? '')
   const shellVersionJson = JSON.stringify(shellInfo.version ?? '')
   return `(function () {
@@ -922,7 +922,7 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
   const base = normalizeBasePath(basePath)
   const safeId = escapeHtml(appId)
   const faviconHref = escapeHtml(`${base}favicon.svg`)
-  const shellHref = escapeHtml(`${base}my/`)
+  const shellHref = escapeHtml(`${base}apps/`)
   return `<!doctype html>
 <html lang="zh-CN">
   <head>
@@ -1031,7 +1031,7 @@ export function renderCacheMissingPage(record: InstalledAppRecord, basePath = '/
   const safeName = escapeHtml(record.manifest.name || record.id)
   const safeVersion = escapeHtml(record.manifest.version || 'local')
   const faviconHref = escapeHtml(`${base}favicon.svg`)
-  const shellHref = escapeHtml(`${base}my/`)
+  const shellHref = escapeHtml(`${base}apps/`)
   return `<!doctype html>
 <html lang="zh-CN">
   <head>

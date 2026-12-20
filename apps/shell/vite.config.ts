@@ -144,7 +144,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
 
         if (pathname === '/p' || pathname === '/p/') {
           res.statusCode = 302
-          res.setHeader('Location', `/my/${qs}`)
+          res.setHeader('Location', `/apps/${qs}`)
           res.end()
           return
         }
@@ -154,24 +154,19 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           return
         }
 
-        if (pathname === '/my' || pathname === '/admin') {
+        if (pathname === '/apps') {
           res.statusCode = 302
-          res.setHeader('Location', `${pathname}/${qs}`)
+          res.setHeader('Location', `/apps/${qs}`)
           res.end()
           return
         }
 
         const routeAssetMatch = pathname.match(
-          /^\/(?:my|admin)\/(favicon\.svg|shell-manifest\.webmanifest|icons\/.+)$/,
+          /^\/apps\/(favicon\.svg|shell-manifest\.webmanifest|icons\/.+)$/,
         )
         if (routeAssetMatch) {
           req.url = `/${routeAssetMatch[1]}${qs}`
-        } else if (
-          pathname === '/my/' ||
-          pathname === '/admin/' ||
-          pathname === '/my/index.html' ||
-          pathname === '/admin/index.html'
-        ) {
+        } else if (pathname === '/apps/' || pathname === '/apps/index.html') {
           req.url = `/index.html${qs}`
         }
 
@@ -184,16 +179,16 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         const [pathname, search = ''] = rawUrl.split('?')
         const qs = search ? `?${search}` : ''
 
-        if (pathname === '/my' || pathname === '/admin') {
+        if (pathname === '/apps') {
           res.statusCode = 302
-          res.setHeader('Location', `${pathname}/${qs}`)
+          res.setHeader('Location', `/apps/${qs}`)
           res.end()
           return
         }
 
         if (pathname === '/p' || pathname === '/p/') {
           res.statusCode = 302
-          res.setHeader('Location', `/my/${qs}`)
+          res.setHeader('Location', `/apps/${qs}`)
           res.end()
           return
         }
@@ -215,7 +210,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
         '$1="../$2',
       )
 
-      for (const routeDir of ['my', 'admin']) {
+      for (const routeDir of ['apps']) {
         const dir = path.join(outDir, routeDir)
         await fs.mkdir(dir, { recursive: true })
         await fs.writeFile(path.join(dir, 'index.html'), nestedHtml, 'utf8')
@@ -225,13 +220,11 @@ function mortixShellSwPlugin(buildId: string): Plugin {
       const precacheUrls = Array.from(
         new Set([
           '',
-          'my/',
-          'admin/',
+          'apps/',
           ...files.filter(
             (rel) =>
               rel !== 'index.html' &&
-              rel !== 'my/index.html' &&
-              rel !== 'admin/index.html' &&
+              rel !== 'apps/index.html' &&
               !rel.startsWith('store/'),
           ),
         ]),

@@ -12,7 +12,7 @@ function getGlobalWindowLocation(): LocationLike | null {
 
 export function getMortixBasePath(pathname?: string): string {
   const raw = pathname ?? getGlobalWindowLocation()?.pathname ?? '/'
-  const stripped = raw.replace(/(?:\/(?:my|admin)(?:\/index\.html|\/)?|\/index\.html)$/, '')
+  const stripped = raw.replace(/(?:\/(?:apps|my|admin)(?:\/index\.html|\/)?|\/index\.html)$/, '')
   if (!stripped || stripped === '/') return '/'
   const withLeading = stripped.startsWith('/') ? stripped : `/${stripped}`
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`

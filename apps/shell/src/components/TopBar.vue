@@ -11,19 +11,15 @@ import {
 } from '../core/pwa.js'
 import { pushToast } from '../core/toasts.js'
 
-export type ShellTab = 'launcher' | 'store' | 'admin'
-
 const props = defineProps<{
-  activeTab: ShellTab | null
-  installedCount: number
   themeMode: ThemeMode
   user: MortixAccount | null
   authLoading: boolean
 }>()
 
 const emit = defineEmits<{
-  (e: 'update:activeTab', tab: ShellTab): void
   (e: 'home'): void
+  (e: 'openAdmin'): void
   (e: 'changeTheme', mode: ThemeMode): void
   (e: 'login'): void
   (e: 'logout'): void
@@ -92,7 +88,7 @@ function toggleAccountMenu() {
 
 function openAdminCenter() {
   accountMenuOpen.value = false
-  emit('update:activeTab', 'admin')
+  emit('openAdmin')
 }
 
 function handleLogout() {
@@ -152,38 +148,6 @@ onBeforeUnmount(() => {
           </span>
         </span>
       </button>
-
-      <nav class="nav-tabs" aria-label="主导航">
-        <button
-          id="tab-launcher"
-          type="button"
-          class="tab-btn"
-          :class="{ active: activeTab === 'launcher' }"
-          @click="emit('update:activeTab', 'launcher')"
-        >
-          我的应用
-          <span v-if="installedCount > 0" class="tab-count">{{ installedCount }}</span>
-        </button>
-        <button
-          id="tab-store"
-          type="button"
-          class="tab-btn"
-          :class="{ active: activeTab === 'store' }"
-          @click="emit('update:activeTab', 'store')"
-        >
-          发现与安装
-        </button>
-        <button
-          v-if="user?.role === 'admin'"
-          id="tab-admin"
-          type="button"
-          class="tab-btn"
-          :class="{ active: activeTab === 'admin' }"
-          @click="emit('update:activeTab', 'admin')"
-        >
-          管理中心
-        </button>
-      </nav>
 
       <div class="topbar-actions">
         <button
@@ -283,6 +247,7 @@ onBeforeUnmount(() => {
             </div>
             <button
               v-if="user.role === 'admin'"
+              id="btn-account-admin"
               type="button"
               class="menu-item"
               role="menuitem"
@@ -421,45 +386,6 @@ onBeforeUnmount(() => {
 
 .status-pill.warning .dot {
   background: var(--warning);
-}
-
-.nav-tabs {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-}
-
-.tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 550;
-  white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.tab-btn.active {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.tab-count {
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
 }
 
 .topbar-actions {
@@ -629,20 +555,6 @@ onBeforeUnmount(() => {
   .brand {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  .nav-tabs {
-    order: 3;
-    flex-basis: 100%;
-    width: 100%;
-    justify-content: stretch;
-  }
-
-  .tab-btn {
-    flex: 1;
-    justify-content: center;
-    height: 36px;
-    padding: 0 8px;
   }
 
   .topbar-actions {

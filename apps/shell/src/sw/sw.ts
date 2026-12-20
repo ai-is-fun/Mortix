@@ -256,14 +256,12 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
 }
 
 function fallbackShellEntry(relPath: string): string {
-  if (relPath === 'admin' || relPath.startsWith('admin/')) return 'admin/'
-  if (relPath === 'my' || relPath.startsWith('my/')) return 'my/'
+  if (relPath === 'apps' || relPath.startsWith('apps/')) return 'apps/'
   return ''
 }
 
 function normalizeShellCacheRel(relPath: string): string {
-  if (relPath === 'my') return 'my/'
-  if (relPath === 'admin') return 'admin/'
+  if (relPath === 'apps') return 'apps/'
   return relPath
 }
 
@@ -271,12 +269,9 @@ function isShellPagePath(relPath: string): boolean {
   return (
     relPath === '' ||
     relPath === 'index.html' ||
-    relPath === 'my' ||
-    relPath === 'my/' ||
-    relPath === 'my/index.html' ||
-    relPath === 'admin' ||
-    relPath === 'admin/' ||
-    relPath === 'admin/index.html'
+    relPath === 'apps' ||
+    relPath === 'apps/' ||
+    relPath === 'apps/index.html'
   )
 }
 
@@ -296,7 +291,7 @@ async function cacheShellPage(cache: Cache, relPath: string, response: Response)
     ])
     return
   }
-  if (relPath === 'my/index.html' || relPath === 'admin/index.html') {
+  if (relPath === 'apps/index.html') {
     const dir = relPath.slice(0, -'index.html'.length)
     await Promise.all([
       cache.put(scopeResolve(dir), clean.clone()),
@@ -401,7 +396,7 @@ async function handleShellRequest(
 
   const normalizedRel = normalizeShellCacheRel(relPath)
 
-  // SPA routes (/、/my/、/admin/)：缓存优先立即返回，并在后台静默刷新
+  // SPA routes (/、/apps/)：缓存优先立即返回，并在后台静默刷新
   const cached = await cache.match(scopeResolve(normalizedRel))
   if (cached) {
     onBackgroundTask?.(revalidateShellPage(cache, relPath, request))
@@ -418,8 +413,7 @@ async function handleShellRequest(
     if (
       request.mode === 'navigate' ||
       relPath === '' ||
-      relPath === 'my/' ||
-      relPath === 'admin/'
+      relPath === 'apps/'
     ) {
       const fallbackRel = fallbackShellEntry(relPath)
       const fallback =
@@ -450,7 +444,7 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
   }
 
   if (relPath === 'p' || relPath === 'p/') {
-    event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}my/`, url.origin).toString(), 302))
+    event.respondWith(Response.redirect(new URL(`${SCOPE_PATH}apps/`, url.origin).toString(), 302))
     return
   }
 

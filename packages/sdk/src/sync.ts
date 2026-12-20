@@ -177,7 +177,7 @@ export function resolveMortixApiBase(locationLike?: { pathname: string }): strin
   if (!loc) return ''
   const pathname = loc.pathname || '/'
   const match = pathname.match(
-    /^(.*?)\/(?:shell(?:\/|$)|admin(?:\/|$)|my(?:\/|$)|p\/[^/]+(?:\/|$))/,
+    /^(.*?)\/(?:shell(?:\/|$)|apps(?:\/|$)|admin(?:\/|$)|my(?:\/|$)|p\/[^/]+(?:\/|$))/,
   )
   if (match) {
     const prefix = match[1] ?? ''

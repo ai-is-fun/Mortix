@@ -4,19 +4,13 @@
 /index.html
   Cache-Control: no-cache
 
-/my/
+/apps
   Cache-Control: no-cache
 
-/my/index.html
+/apps/
   Cache-Control: no-cache
 
-/admin
-  Cache-Control: no-cache
-
-/admin/
-  Cache-Control: no-cache
-
-/admin/index.html
+/apps/index.html
   Cache-Control: no-cache
 
 /sw.js

@@ -44,6 +44,12 @@ import { flushAllAppOutbox } from './core/sync.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
 import type { PreparedZipPackage } from './core/zip.js'
+import {
+  applyLauncherOrder,
+  persistLauncherOrder,
+  syncLauncherOrderOnAuth,
+} from './core/launcher-order.js'
+import AdminModal from './components/AdminModal.vue'
 import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
 import AuthModal from './components/AuthModal.vue'
@@ -52,10 +58,9 @@ import LandingPage from './components/LandingPage.vue'
 import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
 import StoreView from './components/StoreView.vue'
 import ToastStack from './components/ToastStack.vue'
-import TopBar, { type ShellTab } from './components/TopBar.vue'
+import TopBar from './components/TopBar.vue'
 import UninstallModal from './components/UninstallModal.vue'
 import UpdateConfirmModal from './components/UpdateConfirmModal.vue'
-import AdminView from './admin/AdminView.vue'
 
 interface PendingAppUpdate {
   app: InstalledAppRecord
@@ -67,10 +72,13 @@ interface PendingAppUpdate {
 type HostMenuStatus = 'pending' | 'supported' | 'unsupported'
 const HOST_MENU_DETECTION_TIMEOUT_MS = 1200
 
-const myTab = ref<'launcher' | 'store'>('launcher')
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
 const activeApp = ref<InstalledAppRecord | null>(null)
+const launcherOrder = ref<string[]>([])
+let launcherOrderSeq = 0
+const showDiscoverModal = ref(false)
+const showAdminModal = ref(false)
 
 const installGuideApp = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
@@ -109,14 +117,9 @@ const updateVersions = computed<Record<string, string>>(() => {
   return map
 })
 
-const topbarActiveTab = computed<ShellTab | null>(() => {
-  if (route.value === 'admin') return 'admin'
-  if (route.value === 'my') return myTab.value
-  return null
-})
+const orderedApps = computed(() => applyLauncherOrder(installedApps.value, launcherOrder.value))
 
 const mainClass = computed(() => ({
-  'shell-main-wide': route.value === 'admin',
   'shell-main-landing': route.value === 'home',
 }))
 
@@ -239,7 +242,7 @@ function closeActiveApp() {
 function handlePopState() {
   if (typeof window === 'undefined') return
   const requestedAppId =
-    route.value === 'my' ? new URLSearchParams(window.location.search).get('app') : null
+    route.value === 'apps' ? new URLSearchParams(window.location.search).get('app') : null
   if (!requestedAppId) {
     if (activeApp.value) {
       hostBridge.attach(null, null)
@@ -286,11 +289,48 @@ function handleIframeReady(iframe: HTMLIFrameElement | null) {
 
 async function handleAppInstalled(record: InstalledAppRecord) {
   await reloadApps()
-  myTab.value = 'launcher'
-  if (route.value !== 'my') {
-    navigateTo('my/')
+  showDiscoverModal.value = false
+  if (route.value !== 'apps') {
+    navigateTo('apps/')
   }
   void record
+}
+
+async function reloadLauncherOrder() {
+  const seq = ++launcherOrderSeq
+  try {
+    const result = await syncLauncherOrderOnAuth(currentUser.value)
+    if (seq !== launcherOrderSeq) return
+    launcherOrder.value = result.orderIds
+  } catch {
+    // 离线或本地存储不可用时保留当前排序
+  }
+}
+
+async function handleLauncherReorder(orderIds: string[]) {
+  const installedIds = new Set(installedApps.value.map((app) => app.id))
+  const next = orderIds.filter((id) => installedIds.has(id))
+  const missing = installedApps.value
+    .map((app) => app.id)
+    .filter((id) => !next.includes(id))
+  const fullOrder = [...next, ...missing]
+  launcherOrder.value = fullOrder
+  const synced = await persistLauncherOrder(currentUser.value, fullOrder)
+  if (!synced) {
+    pushToast('排序已保存在本地，但同步到账号失败', 'warning')
+  }
+}
+
+function openDiscoverModal() {
+  showDiscoverModal.value = true
+}
+
+function handleOpenFromDiscover(app: InstalledAppRecord) {
+  showDiscoverModal.value = false
+  if (route.value !== 'apps') {
+    navigateTo('apps/')
+  }
+  void openApp(app)
 }
 
 function canCheckAppUpdate(app: InstalledAppRecord): boolean {
@@ -302,9 +342,9 @@ function canCheckAppUpdate(app: InstalledAppRecord): boolean {
 }
 
 async function checkAllInstalledUpdates() {
-  if (route.value !== 'my' || myTab.value !== 'launcher') return
+  if (route.value !== 'apps') return
   await waitForShellUpdateCheck()
-  if (route.value !== 'my' || myTab.value !== 'launcher' || isShellUpdatePending()) return
+  if (route.value !== 'apps' || isShellUpdatePending()) return
   if (autoCheckingUpdates.value) return
   const candidates = installedApps.value.filter(canCheckAppUpdate)
   lastAutoUpdateCheckAt = Date.now()
@@ -545,66 +585,53 @@ async function handleAuthenticated(user: MortixAccount) {
 
 async function handleLogout() {
   await logoutAccount()
-  myTab.value = 'launcher'
-  if (route.value === 'admin') {
-    navigateTo('my/')
-  }
+  showAdminModal.value = false
   pushToast('已退出登录，本地离线使用不受影响', 'info')
-}
-
-function syncMyTabQuery(tab: 'launcher' | 'store') {
-  if (typeof window === 'undefined' || route.value !== 'my') return
-  const url = new URL(window.location.href)
-  if (tab === 'store') {
-    url.searchParams.set('tab', 'store')
-  } else {
-    url.searchParams.delete('tab')
-  }
-  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
-}
-
-function handleTabChange(tab: ShellTab) {
-  if (tab === 'admin') {
-    navigateTo('admin/')
-    return
-  }
-  myTab.value = tab
-  if (route.value !== 'my') {
-    navigateTo(tab === 'store' ? 'my/?tab=store' : 'my/')
-  } else {
-    syncMyTabQuery(tab)
-  }
 }
 
 function handleHome() {
   navigateTo('')
 }
 
-function updateDocumentTitle(current: typeof route.value) {
+function consumeDiscoverQuery() {
+  if (typeof window === 'undefined' || route.value !== 'apps') return
+  const url = new URL(window.location.href)
+  if (url.searchParams.get('discover') !== '1') return
+  url.searchParams.delete('discover')
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  showDiscoverModal.value = true
+}
+
+function updateDocumentTitle() {
   if (typeof document === 'undefined') return
-  if (current === 'admin') {
+  if (showAdminModal.value) {
     document.title = '管理中心 · Mortix'
-  } else if (current === 'my') {
-    document.title = '应用 · Mortix'
+  } else if (route.value === 'apps') {
+    document.title = '启动台 · Mortix'
   } else {
     document.title = 'Mortix · 轻量离线应用容器'
   }
 }
 
 watch(route, (current) => {
-  updateDocumentTitle(current)
-  if (current === 'my' && typeof window !== 'undefined') {
-    const tab = new URLSearchParams(window.location.search).get('tab')
-    if (tab === 'store' || tab === 'launcher') {
-      myTab.value = tab
-    } else {
-      myTab.value = 'launcher'
-    }
+  updateDocumentTitle()
+  if (current === 'apps') {
+    consumeDiscoverQuery()
+  } else {
+    showDiscoverModal.value = false
   }
 })
 
-watch([route, myTab, installedApps, () => activeApp.value?.id], ([currentRoute, currentTab]) => {
-  if (currentRoute === 'my' && currentTab === 'launcher' && !activeApp.value) {
+watch(showAdminModal, () => {
+  updateDocumentTitle()
+})
+
+watch(currentUser, () => {
+  void reloadLauncherOrder()
+})
+
+watch([route, installedApps, () => activeApp.value?.id], ([currentRoute]) => {
+  if (currentRoute === 'apps' && !activeApp.value) {
     void checkAllInstalledUpdates()
   } else {
     autoUpdateCheckSeq++
@@ -613,7 +640,7 @@ watch([route, myTab, installedApps, () => activeApp.value?.id], ([currentRoute, 
 })
 
 function runAutoUpdateChecks() {
-  if (route.value === 'my' && myTab.value === 'launcher' && !activeApp.value) {
+  if (route.value === 'apps' && !activeApp.value) {
     if (autoCheckingUpdates.value || Date.now() - lastAutoUpdateCheckAt < 30_000) return
     void checkAllInstalledUpdates()
     return
@@ -631,13 +658,14 @@ function handleResumeSync() {
 }
 
 onMounted(async () => {
-  updateDocumentTitle(route.value)
+  updateDocumentTitle()
   void initPwa()
   void initTheme((theme) => hostBridge.notifyThemeChange(theme))
   try {
     registries.value = await pruneLegacyRegistries()
     autoUpdateApps.value = await getAutoUpdateApps()
     await reloadApps()
+    await reloadLauncherOrder()
   } catch (err) {
     pushToast(
       err instanceof Error ? err.message : '初始化本地存储失败',
@@ -657,14 +685,9 @@ onMounted(async () => {
     periodicUpdateTimer = setInterval(runAutoUpdateChecks, UPDATE_POLL_INTERVAL_MS)
   }
 
-  if (route.value === 'my') {
-    const initialTab = new URLSearchParams(window.location.search).get('tab')
-    if (initialTab === 'store') {
-      myTab.value = 'store'
-    }
-  }
+  consumeDiscoverQuery()
   const requestedAppId =
-    route.value === 'my' ? new URLSearchParams(window.location.search).get('app') : null
+    route.value === 'apps' ? new URLSearchParams(window.location.search).get('app') : null
   if (requestedAppId) {
     const found = installedApps.value.find((a) => a.id === requestedAppId)
     if (found) {
@@ -707,13 +730,11 @@ onBeforeUnmount(() => {
 
   <div v-else class="shell-layout">
     <TopBar
-      :active-tab="topbarActiveTab"
-      :installed-count="installedApps.length"
       :theme-mode="themeMode"
       :user="currentUser"
       :auth-loading="!authInitialized"
       @home="handleHome"
-      @update:active-tab="handleTabChange"
+      @open-admin="showAdminModal = true"
       @change-theme="handleChangeTheme"
       @login="showAuthModal = true"
       @logout="handleLogout"
@@ -742,40 +763,41 @@ onBeforeUnmount(() => {
 
       <LandingPage v-if="route === 'home'" />
 
-      <template v-else-if="route === 'my'">
-        <AppLauncher
-          v-if="myTab === 'launcher'"
-          :apps="installedApps"
-          :checking-app-id="checkingAppId"
-          :update-versions="updateVersions"
-          :auto-checking-updates="autoCheckingUpdates"
-          :auto-update-apps="autoUpdateApps"
-          :auto-updating-ids="autoUpdatingIds"
-          @open="openApp"
-          @install-desktop="installGuideApp = $event"
-          @check-update="handleCheckUpdate"
-          @toggle-auto-update="handleToggleAutoUpdate"
-          @uninstall="uninstallTarget = $event"
-          @go-store="handleTabChange('store')"
-        />
-
-        <StoreView
-          v-else
-          :installed-apps="installedApps"
-          :registries="registries"
-          @installed="handleAppInstalled"
-          @open="openApp"
-          @registries-changed="reloadRegistries"
-        />
-      </template>
-
-      <AdminView
+      <AppLauncher
         v-else
-        @require-login="showAuthModal = true"
-        @logout="handleLogout"
+        :apps="orderedApps"
+        :checking-app-id="checkingAppId"
+        :update-versions="updateVersions"
+        :auto-checking-updates="autoCheckingUpdates"
+        :auto-update-apps="autoUpdateApps"
+        :auto-updating-ids="autoUpdatingIds"
+        @open="openApp"
+        @install-desktop="installGuideApp = $event"
+        @check-update="handleCheckUpdate"
+        @toggle-auto-update="handleToggleAutoUpdate"
+        @uninstall="uninstallTarget = $event"
+        @reorder="handleLauncherReorder"
+        @open-discover="openDiscoverModal"
       />
     </main>
   </div>
+
+  <StoreView
+    v-if="showDiscoverModal"
+    :installed-apps="installedApps"
+    :registries="registries"
+    @installed="handleAppInstalled"
+    @open="handleOpenFromDiscover"
+    @registries-changed="reloadRegistries"
+    @close="showDiscoverModal = false"
+  />
+
+  <AdminModal
+    v-if="showAdminModal"
+    @close="showAdminModal = false"
+    @require-login="showAuthModal = true"
+    @logout="handleLogout"
+  />
 
   <Teleport to="body">
     <AuthModal
@@ -814,10 +836,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.shell-main-wide {
-  max-width: 1200px;
-}
-
 .shell-main-landing {
   max-width: 1120px;
   padding-top: 20px;

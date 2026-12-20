@@ -1,11 +1,13 @@
 import { ref } from 'vue'
 import { getMortixBasePath, withBase } from './base-url.js'
 
-export type MortixRoute = 'home' | 'my' | 'admin'
-export type HomeMode = 'intro' | 'my'
+export type MortixRoute = 'home' | 'apps'
+export type HomeMode = 'intro' | 'apps'
+
+const envHomeMode = import.meta.env.VITE_HOME_MODE
 
 export const HOME_MODE: HomeMode =
-  import.meta.env.VITE_HOME_MODE === 'my' ? 'my' : 'intro'
+  envHomeMode === 'my' || envHomeMode === 'apps' ? 'apps' : 'intro'
 
 export const route = ref<MortixRoute>('home')
 
@@ -16,10 +18,9 @@ function normalizeRelativePath(pathname: string): string {
 
 export function resolveRoute(pathname: string, homeMode: HomeMode = HOME_MODE): MortixRoute {
   const rel = normalizeRelativePath(pathname)
-  if (rel === 'my') return 'my'
-  if (rel === 'admin') return 'admin'
+  if (rel === 'apps') return 'apps'
   if (rel === '' || rel === 'index.html') {
-    return homeMode === 'my' ? 'my' : 'home'
+    return homeMode === 'apps' ? 'apps' : 'home'
   }
   return 'home'
 }
@@ -44,7 +45,7 @@ export function initRouter(): void {
     window.history.replaceState(
       {},
       '',
-      `${withBase('my/')}${window.location.search}${window.location.hash}`,
+      `${withBase('apps/')}${window.location.search}${window.location.hash}`,
     )
   }
   route.value = resolveRoute(window.location.pathname)

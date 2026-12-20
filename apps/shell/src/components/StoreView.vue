@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   validateRegistryIndex,
   type InstalledAppRecord,
@@ -40,7 +40,24 @@ const emit = defineEmits<{
   (e: 'installed', app: InstalledAppRecord): void
   (e: 'open', app: InstalledAppRecord): void
   (e: 'registriesChanged'): void
+  (e: 'close'): void
 }>()
+
+type DiscoverTab = 'cloud' | 'registry' | 'manual'
+const activeStoreTab = ref<DiscoverTab>('cloud')
+
+function handleModalKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (showManualInstall.value) {
+    closeManualInstall()
+    return
+  }
+  if (showWebAppModal.value) {
+    closeWebAppModal()
+    return
+  }
+  emit('close')
+}
 
 // Remote URL & local ZIP install state
 const remoteUrl = ref('')
@@ -606,44 +623,84 @@ watch(currentUser, () => {
 })
 
 onMounted(() => {
+  document.addEventListener('keydown', handleModalKeydown)
   hydrateCloudAppsCache()
   void refreshAllRegistries()
   void reloadCloudApps()
   void reloadBuiltinApps()
 })
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleModalKeydown)
+})
 </script>
 
 <template>
-  <section class="store-section">
-    <div class="section-header">
-      <div>
-        <h1 class="page-title">发现与安装</h1>
-        <p class="page-subtitle">
-          浏览 Mortix 应用中心与第三方应用商店；安装后的资源将完整缓存到本地，断网亦可运行。
-        </p>
-      </div>
-      <div class="header-actions">
-        <button
-          id="btn-open-web-app"
-          type="button"
-          class="btn"
-          @click="openWebAppModal"
-        >
-          添加网址应用
-        </button>
-        <button
-          id="btn-open-manual-install"
-          type="button"
-          class="btn"
-          @click="openManualInstall"
-        >
-          从 URL / ZIP 安装
-        </button>
-      </div>
-    </div>
+  <Teleport to="body">
+    <div class="discover-modal-overlay" @click.self="emit('close')">
+      <div
+        class="discover-modal surface-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="发现应用"
+      >
+        <div class="discover-head">
+          <div>
+            <h2 class="discover-title">发现应用</h2>
+            <p class="discover-sub">
+              浏览 Mortix 应用中心与第三方应用商店，或手动从 URL / ZIP / 网址添加应用；安装后的资源会完整缓存到本地。
+            </p>
+          </div>
+          <button
+            id="btn-close-discover"
+            type="button"
+            class="btn btn-sm btn-ghost"
+            aria-label="关闭"
+            @click="emit('close')"
+          >
+            ✕
+          </button>
+        </div>
 
-    <!-- Cloud Management Center App Catalog -->
-    <div class="surface-card panel-card" id="cloud-app-catalog">
+        <nav class="discover-tabs" role="tablist" aria-label="发现应用分类">
+          <button
+            id="discover-tab-cloud"
+            type="button"
+            role="tab"
+            class="discover-tab"
+            :class="{ active: activeStoreTab === 'cloud' }"
+            :aria-selected="activeStoreTab === 'cloud'"
+            @click="activeStoreTab = 'cloud'"
+          >
+            应用中心
+          </button>
+          <button
+            id="discover-tab-registry"
+            type="button"
+            role="tab"
+            class="discover-tab"
+            :class="{ active: activeStoreTab === 'registry' }"
+            :aria-selected="activeStoreTab === 'registry'"
+            @click="activeStoreTab = 'registry'"
+          >
+            第三方商店
+          </button>
+          <button
+            id="discover-tab-manual"
+            type="button"
+            role="tab"
+            class="discover-tab"
+            :class="{ active: activeStoreTab === 'manual' }"
+            :aria-selected="activeStoreTab === 'manual'"
+            @click="activeStoreTab = 'manual'"
+          >
+            手动安装
+          </button>
+        </nav>
+
+        <div class="discover-body">
+          <!-- Cloud Management Center App Catalog -->
+          <div v-show="activeStoreTab === 'cloud'" class="panel-card" id="cloud-app-catalog">
       <div class="panel-head">
         <div>
           <h2 class="panel-title">Mortix 应用中心</h2>
@@ -766,7 +823,7 @@ onMounted(() => {
     </div>
 
     <!-- Third-party Store Registries -->
-    <div class="surface-card panel-card">
+    <div v-show="activeStoreTab === 'registry'" class="panel-card">
       <div class="panel-head">
         <div>
           <h2 class="panel-title">第三方应用商店</h2>
@@ -888,6 +945,74 @@ onMounted(() => {
               </div>
             </div>
           </article>
+        </div>
+      </div>
+    </div>
+
+    <div v-show="activeStoreTab === 'manual'" class="manual-options">
+            <article class="manual-option-card">
+              <span class="manual-option-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+                </svg>
+              </span>
+              <div class="manual-option-copy">
+                <h3>从 URL / ZIP 安装应用</h3>
+                <p>
+                  输入应用地址、mortix-manifest.json 或 .zip 压缩包地址，或导入本地 .zip 压缩包离线安装，无需经过应用中心。
+                </p>
+              </div>
+              <button
+                id="btn-open-manual-install"
+                type="button"
+                class="btn btn-primary"
+                @click="openManualInstall"
+              >
+                从 URL / ZIP 安装
+              </button>
+            </article>
+
+            <article class="manual-option-card">
+              <span class="manual-option-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
+                </svg>
+              </span>
+              <div class="manual-option-copy">
+                <h3>添加在线网址应用</h3>
+                <p>
+                  把一个现成网站作为 iframe 子应用嵌入 Mortix，不缓存离线资源，需要联网使用，也无法安装到桌面。
+                </p>
+              </div>
+              <button
+                id="btn-open-web-app"
+                type="button"
+                class="btn"
+                @click="openWebAppModal"
+              >
+                添加网址应用
+              </button>
+            </article>
+          </div>
         </div>
       </div>
     </div>
@@ -1179,28 +1304,170 @@ onMounted(() => {
         </div>
       </div>
     </Teleport>
-  </section>
+  </Teleport>
 </template>
 
 <style scoped>
-.store-section {
+.discover-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  padding: calc(14px + env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(3px);
   display: flex;
-  flex-direction: column;
-  gap: 20px;
+  align-items: center;
+  justify-content: center;
 }
 
-.section-header {
+.discover-modal {
+  width: min(980px, 100%);
+  height: min(86dvh, 900px);
+  max-height: 100%;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  background: var(--bg-surface);
+}
+
+.discover-head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  flex-shrink: 0;
+}
+
+.discover-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.discover-head > button {
+  flex-shrink: 0;
+}
+
+.discover-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.discover-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.discover-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.discover-tab {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 9px 12px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  border-radius: 8px 8px 0 0;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.discover-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.discover-tab.active {
+  color: var(--accent);
+}
+
+.discover-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.discover-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 18px 20px 22px;
+}
+
+.manual-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-option-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   flex-wrap: wrap;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+}
+
+.manual-option-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.manual-option-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.manual-option-copy h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.manual-option-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
 .manual-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 85;
   background: rgba(15, 23, 42, 0.48);
   backdrop-filter: blur(3px);
   display: flex;
@@ -1236,26 +1503,6 @@ onMounted(() => {
 
 .manual-modal .panel-head > button {
   flex-shrink: 0;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-.page-subtitle {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .web-app-form {
@@ -1339,10 +1586,10 @@ onMounted(() => {
 .panel-card {
   min-width: 0;
   max-width: 100%;
-  padding: 20px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .panel-head {
@@ -1724,16 +1971,20 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
-  .panel-card {
-    padding: 15px;
+  .discover-head {
+    padding: 15px 15px 12px;
   }
 
-  .header-actions {
+  .discover-tabs {
+    padding: 0 12px;
+  }
+
+  .discover-body {
+    padding: 14px 15px 18px;
+  }
+
+  .manual-option-card .btn {
     width: 100%;
-  }
-
-  .header-actions .btn {
-    flex: 1;
     height: 38px;
   }
 

@@ -120,6 +120,16 @@ const MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS idx_deploy_tokens_user ON deploy_tokens(user_id)',
     ],
   },
+  {
+    id: '004_launcher_order',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_launcher_order (
+        user_id    TEXT PRIMARY KEY,
+        order_json TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+      )`,
+    ],
+  },
 ]
 
 const readyDatabases = new WeakSet<D1Database>()

@@ -11,7 +11,7 @@ export const MORTIX_APP_CACHE_PREFIX = 'mortix-app-'
 export const MORTIX_SHELL_CACHE_PREFIX = 'mortix-shell-'
 
 export const MORTIX_APP_ROUTE_PREFIX = '/p/'
-export const MORTIX_SHELL_ROUTE_PREFIX = '/my/'
+export const MORTIX_SHELL_ROUTE_PREFIX = '/apps/'
 
 export const MORTIX_RPC_CHANNEL = 'mortix:rpc:v1'
 export const MORTIX_DEFAULT_MANIFEST_FILE = 'mortix-manifest.json'

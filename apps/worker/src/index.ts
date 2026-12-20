@@ -50,6 +50,7 @@ import {
   handlePublicAuthConfig,
 } from './settings.js'
 import { handleUrlMeta } from './url-meta.js'
+import { handleGetLauncherOrder, handlePutLauncherOrder } from './launcher-order.js'
 
 function decodeParam(value: string): string {
   try {
@@ -90,6 +91,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (pathname === '/api/apps' && method === 'GET') {
     return handlePublicListApps(request, env)
+  }
+
+  if (pathname === '/api/launcher/order') {
+    const user = await requireUser(request, env)
+    if (method === 'GET') return handleGetLauncherOrder(env, user)
+    if (method === 'PUT') return handlePutLauncherOrder(request, env, user)
   }
 
   if (pathname === '/api/deploy/apps' && method === 'POST') {
@@ -245,20 +252,16 @@ async function handleStatic(request: Request, env: Env, url: URL): Promise<Respo
   if (url.pathname === '/p' || url.pathname === '/p/') {
     return new Response(null, {
       status: 302,
-      headers: { Location: `/my/${url.search}` },
+      headers: { Location: `/apps/${url.search}` },
     })
   }
-  if (url.pathname === '/my' || url.pathname === '/admin') {
+  if (url.pathname === '/apps') {
     return new Response(null, {
       status: 302,
-      headers: { Location: `${url.pathname}/${url.search}` },
+      headers: { Location: `/apps/${url.search}` },
     })
   }
-  const routePrefix = url.pathname.startsWith('/admin/')
-    ? '/admin'
-    : url.pathname.startsWith('/my/')
-      ? '/my'
-      : null
+  const routePrefix = url.pathname.startsWith('/apps/') ? '/apps' : null
   if (routePrefix) {
     const assetResponse = await env.ASSETS.fetch(request)
     if (assetResponse.status !== 404) return assetResponse

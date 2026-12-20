@@ -128,7 +128,7 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
 
 - **URL 归一化与 ZIP 识别**：
   - 用户输入目录 URL（`https://example.com/my-app` 或 `https://example.com/my-app/`）时，Mortix 自动补全为 `.../mortix-manifest.json`；也可以直接填写 `.json` 清单 URL 或 `.zip` 压缩包 URL（`.zip` 后缀或返回 `application/zip` / ZIP 魔数的动态直链）。
-  - 同时支持在「发现与安装」直接拖入或选择本地 `.zip` 文件离线导入（无需 CORS）。
+  - 同时支持在「添加应用 → 手动安装」直接拖入或选择本地 `.zip` 文件离线导入（无需 CORS）。
 - **`.zip` 压缩包结构规范**：
   - 需包含合规的 `mortix-manifest.json` 及清单 `files` 声明的全部文件（自动兼容 `mortix-manifest.json` 位于根目录或单层包裹目录如 `dist/`）；
   - 使用标准 Store (0) 或 Deflate (8) 压缩，不支持加密 ZIP、ZIP64、分卷或符号链接，且会校验路径穿越与保留虚拟文件名。
@@ -140,7 +140,7 @@ Mortix 根 Service Worker 会在 `/p/<appId>/` 下动态合成或使用以下路
 
 ## 4. 静态应用商店索引 (`registry.json`)
 
-用户可在 Mortix **发现与安装 → 添加源** 订阅任何支持 CORS 的 `registry.json`（也可只输入目录 URL，Mortix 会自动补全 `/registry.json`）。
+用户可在 Mortix **添加应用 → 第三方商店 → 添加源** 订阅任何支持 CORS 的 `registry.json`（也可只输入目录 URL，Mortix 会自动补全 `/registry.json`）。
 
 ### 字段规范
 

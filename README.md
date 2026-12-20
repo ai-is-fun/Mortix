@@ -4,9 +4,9 @@
 
 Mortix 允许用户直接通过 **远程 URL**（应用目录、`mortix-manifest.json` 或 `.zip` 压缩包）、**本地 `.zip` 导入** 或 **静态 JSON 应用商店索引** 安装独立的 Web 应用，将其静态资源完整缓存到本地，并由宿主根 Service Worker 在隔离的子路径作用域下托管运行——从而同时实现：
 
-- **轻量离线宿主壳（Shell PWA）**：壳本身支持离线启动与桌面安装。根路径 `/` 默认展示 Mortix 项目介绍页，应用工作区位于 `/my/`。
+- **轻量离线宿主壳（Shell PWA）**：壳本身支持离线启动与桌面安装。根路径 `/` 默认展示 Mortix 项目介绍页，启动台位于 `/apps/`。
 - **远程 / ZIP 本地化安装**：自动拉取 `mortix-manifest.json`（或解压远程/本地 `.zip` 安装包）及其声明的全部静态资源，离线后彻底脱离原远程服务器运行。
-- **在线网址子应用（iframe）**：在「发现与安装 → 添加网址应用」中可直接输入一个现成应用网址作为子应用，在容器内通过 `iframe` 嵌入运行；Shell 会通过后端 `/api/url-meta` 自动抓取目标网页的标题、描述与图标并回填表单（可手动修改）。此类应用需要联网访问，不缓存离线资源，也不提供安装到桌面 / 独立 PWA 入口；若目标网站禁止 iframe 嵌入，可使用「新窗口打开」。
+- **在线网址子应用（iframe）**：在「添加应用 → 手动安装 → 添加网址应用」中可直接输入一个现成应用网址作为子应用，在容器内通过 `iframe` 嵌入运行；Shell 会通过后端 `/api/url-meta` 自动抓取目标网页的标题、描述与图标并回填表单（可手动修改）。此类应用需要联网访问，不缓存离线资源，也不提供安装到桌面 / 独立 PWA 入口；若目标网站禁止 iframe 嵌入，可使用「新窗口打开」。
 - **子应用独立桌面安装（PC / 手机）**：每个已安装的离线应用拥有互不冲突的独立入口（`/p/<appId>/`）与动态合成的 `manifest.webmanifest`，可单独添加到电脑桌面或手机主屏幕。
 - **容器内 / 独立运行共享数据**：无论在 Mortix 容器内 `<iframe>` 中运行，还是从桌面独立图标启动，应用通过 `@mortix/sdk` 读写同一份按 `appId` 隔离的本地 IndexedDB 数据。
 - **彻底卸载**：一键清空该应用的 Cache Storage 静态包缓存，并可选择同步清理其本地 IndexedDB 业务数据；桌面残留的旧快捷方式打开时会显示友好的已卸载提示页。
@@ -39,7 +39,7 @@ flowchart TB
     SW["Mortix 根 Service Worker (scope: /)"]
 
     subgraph Origin["同源静态托管 Origin"]
-        ShellRoute["/ (介绍页) · /my/ (应用工作区) · /admin/ (内置管理中心)"]
+        ShellRoute["/ (介绍页) · /apps/ (启动台) · 管理中心弹窗"]
         AppRoute["/p/<appId>/* (子应用独立作用域)"]
     end
 
@@ -68,7 +68,7 @@ flowchart TB
 ### 为什么采用「本地化缓存 + 同源子路径 Service Worker 虚拟托管」？
 
 1. **解决跨域 `iframe` 无法离线与无法卸载清理的问题**：如果只是直接用 `<iframe>` 嵌套外部网址，宿主既不能缓存对方资源，也无法控制其离线安装与卸载后的本地数据清理。Mortix 在安装时把远程静态包一次性拉入 `mortix-app-<appId>`，运行与远程源完全解耦。对于无需离线、只想快速聚合的现成网站，Mortix 也保留「在线网址应用」模式（`sourceType: 'iframe'`），仅记录入口并在容器内直接 iframe 加载，不写入离线缓存、不提供桌面安装。
-2. **宿主与子应用互不抢占 PWA 安装名额**：浏览器按 Manifest 的 `id` / `scope` 区分不同应用。Mortix 壳使用 `/my/` 作为启动入口（`id` 为 `./my/`），每个子应用使用 `/p/<appId>/`，彼此严格互斥不重叠。
+2. **宿主与子应用互不抢占 PWA 安装名额**：浏览器按 Manifest 的 `id` / `scope` 区分不同应用。Mortix 壳使用 `/apps/` 作为启动入口（`id` 为 `./apps/`），每个子应用使用 `/p/<appId>/`，彼此严格互斥不重叠。
 3. **同源沙箱与数据一致**：容器内 `<iframe>` 携带 `sandbox="allow-scripts allow-same-origin ..."`（必须保留 `allow-same-origin` 才能受根 Service Worker 拦截），并通过严格的 `origin` + `event.source` 校验绑定 `activeAppId`；独立打开 `/p/<appId>/` 时，`@mortix/sdk` 自动切换为直连 `mortix-app-data`，两套入口读写完全一致的本地数据。
 
 ---
@@ -78,14 +78,16 @@ flowchart TB
 仓库现内置基于 **Cloudflare Workers + D1 + R2** 的后端与管理中心，提供：
 
 - **账号与登录**：用户在 Mortix Shell 右上角登录后自动拥有同步能力；未登录仍可正常离线使用本地应用、通过远程 URL 或本地 `.zip` 安装应用，完全不受限制。关闭自助注册后，Shell 登录弹窗不再显示注册入口。
-- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、应用工作区共用顶部导航、主题切换和 Service Worker 离线预缓存。管理员登录后顶部出现「管理中心」页签，直接访问 `/admin/` 也会渲染在同一 SPA 内；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性/标签编辑、按用户或按应用授权、为每个用户创建多个 Deploy Token 并查看最近使用时间、在「同步数据」中按用户与应用审核同步记录与变更历史，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **管理中心**：已内置于 Mortix 同一个 SPA（不再是独立应用或 iframe），与首页、启动台共用主题切换和 Service Worker 离线预缓存。管理员登录后点击右上角用户图标菜单中的「管理中心」会打开大尺寸管理弹窗，关闭后即回到当前页面，不再保留独立的 `/admin/` 页面路由；管理员可创建/禁用/删除用户、重置密码、管理应用包上传与可见性/标签编辑、按用户或按应用授权、为每个用户创建多个 Deploy Token 并查看最近使用时间、在「同步数据」中按用户与应用审核同步记录与变更历史，并可在「系统设置」中覆盖 `ALLOW_REGISTRATION` 与 `SESSION_TTL_DAYS`（未覆盖时回退环境变量默认值）。
+- **启动台**：`/apps/` 以手机桌面式图标格子展示已安装应用，支持搜索过滤、拖拽自由排序、右键 / 长按图标菜单（打开应用、检查更新 / 更新、自动更新、安装到桌面 / 新窗口打开、卸载）。排序保存在本地，登录后按账号云同步（云端优先，云端无记录时自动上传本地排序），后端通过 `user_launcher_order` 表与 `/api/launcher/order` 接口存储。
+- **发现应用弹窗**：启动台顶部「添加应用」按钮打开三 Tab 弹窗——应用中心、第三方商店、手动安装（远程 URL / ZIP、本地 ZIP、在线网址应用）。
 - **Deploy Token（CI 直接发版）**：每个用户可拥有多个 Deploy Token（仅创建时显示完整明文，服务端只存 SHA-256 哈希），在应用 GitHub Actions 中通过 `Authorization: Bearer <token>` 调用 `POST /api/deploy/apps` 或 `POST /api/deploy/apps/:appId` 直接上传新应用或更新该用户创建的应用，无需再手动下载 zip 到管理中心上传；每次调用会记录 Token 的最近使用时间，删除 Token 后立即失效。
 - **用户角色**：
   - `admin` 管理员：拥有管理中心全部权限，可查看并安装全部应用。
   - `installer` 安装员：默认允许查看并安装全部应用（含 `private`），无管理中心权限。
   - `user` 普通用户：按应用可见性与授权规则查看和安装。
-- **应用中心**：Shell 的「发现与安装 → Mortix 应用中心」会展示管理员上传的应用（含可见性与授权控制），并同时展示随仓库构建的内置示例应用「轻笔记」与「番茄专注」；页面保留添加第三方静态 JSON 应用商店的能力。
-- **自动检查与自动更新**：进入「我的应用」页面后会自动检查已安装应用是否有新版本，在对应应用卡片上标记「可更新」并可直接点击更新；每个应用卡片上可单独开启「自动更新」，开启后打开应用列表或子应用页面时若检测到新版本会自动完成更新并刷新应用；在线 iframe 与本地 ZIP 导入的应用会自动跳过。
+- **应用中心**：Shell 的「添加应用 → 应用中心」会展示管理员上传的应用（含可见性与授权控制），并同时展示随仓库构建的内置示例应用「轻笔记」与「番茄专注」；「第三方商店」Tab 保留添加第三方静态 JSON 应用商店的能力。
+- **自动检查与自动更新**：进入启动台 `/apps/` 后会自动检查已安装应用是否有新版本，在对应图标上标记「新」并可通过右键菜单更新；每个应用可在右键菜单中单独开启「自动更新」，开启后打开启动台或子应用页面时若检测到新版本会自动完成更新并刷新应用；在线 iframe 与本地 ZIP 导入的应用会自动跳过。
 - **应用可见性**：
 
   | 可见性 | 普通用户（未授权） | 普通用户（管理员授权后） | 未登录用户 |
@@ -163,6 +165,7 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/apps/:id/mortix-manifest.json` | 应用清单 |
 | `GET` | `/api/apps/:id/package.zip` | 应用安装包（受授权校验保护） |
 | `GET` | `/api/apps/:id/icon` | 应用图标 |
+| `GET/PUT` | `/api/launcher/order` | 读取 / 保存当前登录用户的启动台应用排序（需登录） |
 | `GET` | `/api/url-meta?url=` | 服务端抓取目标网页的 `title` / `description` / `iconUrl` / `siteName`（仅限公网 http/https，含 SSRF 防护） |
 | `POST` | `/api/sync/push` | 批量推送变更信封（需登录） |
 | `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
@@ -208,8 +211,8 @@ pnpm dev:worker                                  # 启动 Worker（默认 http:/
 ```
 
 - Mortix 首页（项目介绍）：`http://127.0.0.1:8787/`
-- Mortix 应用工作区：`http://127.0.0.1:8787/my/`
-- 管理中心（同一 SPA 路由）：`http://127.0.0.1:8787/admin/`
+- Mortix 启动台：`http://127.0.0.1:8787/apps/`
+- 管理中心：登录管理员账号后通过右上角用户菜单 →「管理中心」打开弹窗
 - 本地首次访问 `/api/*` 时，Worker 会自动在本地 D1 中建表（无需手动执行 `db:migrate:local`）
 - 配置 `.dev.vars` 后管理员为 `admin` / `mortix-admin`；不配置时首个注册账号会自动成为管理员
 - 本地开发也可用 `pnpm db:migrate:local` 手动执行迁移文件，效果等价
@@ -231,18 +234,18 @@ pnpm install
 pnpm build
 ```
 
-`pnpm build` 会依次构建 `@mortix/sdk`、两个示例 Vue 3 应用（`quick-notes` 与 `focus-timer`）、生成示例第三方商店目录 `examples/registry/dist/`，并最终编译统一的 `@mortix/shell` SPA（同时产出 `/my/`、`/admin/` 入口）及其包含精确预缓存清单的 `dist/sw.js`。
+`pnpm build` 会依次构建 `@mortix/sdk`、两个示例 Vue 3 应用（`quick-notes` 与 `focus-timer`）、生成示例第三方商店目录 `examples/registry/dist/`，并最终编译统一的 `@mortix/shell` SPA（产出 `/apps/` 启动台入口）及其包含精确预缓存清单的 `dist/sw.js`。
 
 首页展示行为可通过构建期环境变量 `VITE_HOME_MODE` 控制：
 
-- 默认（未设置或 `intro`）：`/` 展示 Mortix 项目介绍页，`/my/` 展示应用工作区；
-- 设为 `my`：`/` 直接展示原 `/my/` 应用工作区，不展示项目介绍页，例如：
+- 默认（未设置或 `intro`）：`/` 展示 Mortix 项目介绍页，`/apps/` 展示启动台；
+- 设为 `apps`（兼容旧值 `my`）：`/` 直接展示启动台，不展示项目介绍页，例如：
 
 ```bash
-VITE_HOME_MODE=my pnpm build
+VITE_HOME_MODE=apps pnpm build
 ```
 
-在 Cloudflare Workers Builds 中可在构建环境变量里设置 `VITE_HOME_MODE=my`。
+在 Cloudflare Workers Builds 中可在构建环境变量里设置 `VITE_HOME_MODE=apps`。
 
 ### 2. 开发模式启动
 
@@ -251,7 +254,7 @@ pnpm dev
 ```
 
 这会同时启动：
-- **Mortix 开发服务器**：`http://localhost:5173/`（介绍页）与 `http://localhost:5173/my/`（应用工作区）、`http://localhost:5173/admin/`（管理中心）
+- **Mortix 开发服务器**：`http://localhost:5173/`（介绍页）与 `http://localhost:5173/apps/`（启动台；管理中心从右上角用户菜单打开弹窗）
 - **本地 CORS 示例第三方应用商店**：`http://localhost:4174/`（`http://localhost:4174/registry.json`）
 
 ### 3. 生产预览与真实离线测试（推荐）
@@ -263,17 +266,17 @@ pnpm build
 pnpm preview:all
 ```
 
-- 打开 `http://localhost:4173/`（默认展示 Mortix 介绍页，点击「打开 Mortix」进入 `/my/`；若使用 `VITE_HOME_MODE=my` 构建则首页直接是应用工作区）。
-- 前往 **发现与安装**：
-  - **Mortix 应用中心** 中内置展示「轻笔记」与「番茄专注」两个示例应用，可直接点击安装（安装包来自同源静态目录 `/store/`，联网刷新后即可离线使用）；
-  - 点击页面右上角「从 URL / ZIP 安装」按钮，在弹窗中输入 `http://localhost:4174/apps/quick-notes/` 或 `http://localhost:4174/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可导入本地 `.zip` 安装包；点击「添加网址应用」可直接把任意 `http(s)` 网址添加为在线 iframe 子应用（需要联网，不支持离线与安装到桌面）；
-  - 在 **第三方应用商店** 中添加 `http://localhost:4174/registry.json`（`pnpm dev` / `pnpm preview:all` 会启动示例商店服务），即可浏览示例第三方商店应用。
+- 打开 `http://localhost:4173/`（默认展示 Mortix 介绍页，点击「打开 Mortix」进入 `/apps/`；若使用 `VITE_HOME_MODE=apps` 构建则首页直接是启动台）。
+- 在启动台点击顶部 **添加应用** 打开「发现应用」弹窗：
+  - **应用中心** Tab 内置展示「轻笔记」与「番茄专注」两个示例应用，可直接点击安装（安装包来自同源静态目录 `/store/`，联网刷新后即可离线使用）；
+  - **手动安装** Tab 提供「从 URL / ZIP 安装」与「添加网址应用」：前者可输入 `http://localhost:4174/apps/quick-notes/` 或 `http://localhost:4174/apps/quick-notes.zip` 测试 **远程 URL / ZIP 安装**，也可导入本地 `.zip` 安装包；后者可直接把任意 `http(s)` 网址添加为在线 iframe 子应用（需要联网，不支持离线与安装到桌面）；
+  - **第三方商店** Tab 中添加 `http://localhost:4174/registry.json`（`pnpm dev` / `pnpm preview:all` 会启动示例商店服务），即可浏览示例第三方商店应用。
 - 在 **轻笔记** 中新建一条笔记并置顶，确认顶部/右下角宿主提示与自动保存。
 - 点击 **安装到桌面 → 在独立窗口打开并安装**，在新窗口打开 `http://localhost:4173/p/quick-notes/`：
   - 验证刚刚在容器内创建的笔记立即出现在独立模式中；
   - 在 Chrome / Edge 下会看到右下角浮动条提供的 **「安装到桌面」** 按钮（iOS Safari 下会提示通过分享菜单「添加到主屏幕」）。
-- **断网/失联验证**：此时关掉 `4174` 远程商店进程（或直接在浏览器 DevTools 勾选 `Offline`），重新刷新 `/`、`/my/`、`/admin/` 与 `/p/quick-notes/`，静态资源都来自同一个 Service Worker 预缓存，壳与管理中心资源同样可离线加载；应用依然 100% 正常可用。
-- **卸载验证**：回到 Mortix 点击 **卸载** 并勾选「同时清除该应用的本地数据」，再访问 `/p/quick-notes/`，Service Worker 会返回友好的 **「应用未安装或已卸载」** 提示页。
+- **断网/失联验证**：此时关掉 `4174` 远程商店进程（或直接在浏览器 DevTools 勾选 `Offline`），重新刷新 `/`、`/apps/` 与 `/p/quick-notes/`，静态资源都来自同一个 Service Worker 预缓存，壳与管理中心弹窗资源同样可离线加载；应用依然 100% 正常可用。
+- **排序与卸载验证**：回到启动台拖动图标调整顺序（登录后会同步到账号）；右键 / 长按图标选择 **卸载应用** 并勾选「同时清除该应用的本地数据」，再访问 `/p/quick-notes/`，Service Worker 会返回友好的 **「应用未安装或已卸载」** 提示页。
 
 ### 4. 类型检查与单元测试
 
@@ -286,7 +289,7 @@ pnpm test
 
 ## 部署到 Cloudflare Workers（单项目静态资源部署）
 
-仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 Shell 与 `/admin/` 管理中心静态页面），并处理 `/api/*` 动态接口。
+仓库根目录已包含 [wrangler.jsonc](file:///workspace/wrangler.jsonc)：同一 Worker 通过 `ASSETS` 绑定托管 `apps/shell/dist`（含 `/` 介绍页与 `/apps/` 启动台静态页面，管理中心为 SPA 内弹窗），并处理 `/api/*` 动态接口。
 
 **D1 与 R2 已按 cika 的方式配置为首次部署自动创建，无需手动创建或填写 ID：**
 
@@ -310,9 +313,9 @@ pnpm test
 
 - `ADMIN_PASSWORD`：管理中心管理员登录密码（必需，避免使用弱密码）
 - 可选普通变量：`ADMIN_USERNAME`（默认 `admin`）、`ALLOW_REGISTRATION`（设 `false` 关闭自助注册）、`SESSION_TTL_DAYS`（默认 `30`）
-- 这两个配置也可登录 `/admin/` 后在「系统设置」页面中覆盖并保存到 D1，重复保存可随时清除覆盖恢复环境变量默认值
+- 这两个配置也可登录后在「用户菜单 → 管理中心 → 系统设置」页面中覆盖并保存到 D1，重复保存可随时清除覆盖恢复环境变量默认值
 
-首次访问 `/api/*`（打开 Shell 或 `/admin/` 即可）会自动建表并写入管理员账号。若未配置 `ADMIN_PASSWORD`，首个注册账号会自动成为管理员。
+首次访问 `/api/*`（打开 Shell 或 `/apps/` 即可）会自动建表并写入管理员账号。若未配置 `ADMIN_PASSWORD`，首个注册账号会自动成为管理员。
 
 ### 方式二：本地 CLI 部署
 
@@ -326,8 +329,8 @@ npx wrangler secret put ADMIN_PASSWORD
 首次部署后访问：
 
 - `https://<你的 worker 域名>/`：Mortix 首页（项目介绍）
-- `https://<你的 worker 域名>/my/`：Mortix 应用工作区
-- `https://<你的 worker 域名>/admin/`：内置管理中心（同一 SPA 路由）
+- `https://<你的 worker 域名>/apps/`：Mortix 启动台（应用图标网格）
+- 管理中心：登录管理员账号后通过右上角用户菜单 →「管理中心」打开弹窗
 
 > `wrangler.jsonc` 已移除明文 `ADMIN_PASSWORD`，请通过 Secret 配置；本地开发使用 `.dev.vars`（已忽略提交）。
 >
@@ -410,7 +413,7 @@ mortix.theme.onChange((nextTheme) => {
 
 ### 静态应用商店索引 (`registry.json`)
 
-只需维护一个静态 JSON 文件即可接入 Mortix 的 **发现与安装 → 添加源**（支持 `manifestUrl` 或 `.zip` 形式的可选 `packageUrl`）：
+只需维护一个静态 JSON 文件即可接入 Mortix 的 **添加应用 → 第三方商店 → 添加源**（支持 `manifestUrl` 或 `.zip` 形式的可选 `packageUrl`）：
 
 ```json
 {
@@ -438,7 +441,7 @@ mortix.theme.onChange((nextTheme) => {
 
 ### 平台差异说明
 
-- **桌面端 Chrome / Edge**：完全支持为 Mortix 壳（`/my/`）和各个子应用（`/p/<appId>/`）分别生成独立窗口桌面应用并离线运行。
+- **桌面端 Chrome / Edge**：完全支持为 Mortix 壳（`/apps/`）和各个子应用（`/p/<appId>/`）分别生成独立窗口桌面应用并离线运行。
 - **iOS Safari**：可通过底部分享菜单 → **「添加到主屏幕」** 为子应用创建独立主屏图标，并结合 Service Worker 完整离线运行。
 - **Android Chrome**：由于 Android Chrome 安装真 WebAPK 时其云端服务会尝试直接回源抓取 `manifest.webmanifest`，纯前端无后端场景下可能会降级为主屏快捷方式（仍可独立打开与离线使用）。若后续需要 Android 完整 WebAPK，只需在边缘网关（如 Cloudflare Workers）对 `/p/<appId>/manifest.webmanifest` 返回真实静态清单即可。
 
