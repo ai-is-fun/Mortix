@@ -3,10 +3,13 @@ import type { InstalledAppRecord, MortixAccount } from '@mortix/sdk'
 import {
   applyLauncherOrder,
   persistLauncherOrder,
+  readCachedLauncherOrderSync,
   syncLauncherOrderOnAuth,
+  writeCachedLauncherOrderSync,
 } from '../launcher-order.js'
 
 const mockStore = vi.hoisted(() => new Map<string, unknown>())
+const localCache = new Map<string, string>()
 
 vi.mock('../db.js', () => ({
   getSetting: vi.fn(async (key: string) => mockStore.get(key)),
@@ -51,6 +54,23 @@ function jsonResponse(body: unknown): Response {
 
 beforeEach(() => {
   mockStore.clear()
+  localCache.clear()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => localCache.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      localCache.set(key, String(value))
+    },
+    removeItem: (key: string) => {
+      localCache.delete(key)
+    },
+    clear: () => {
+      localCache.clear()
+    },
+    key: (index: number) => Array.from(localCache.keys())[index] ?? null,
+    get length() {
+      return localCache.size
+    },
+  })
 })
 
 afterEach(() => {
@@ -74,6 +94,7 @@ describe('launcher order helpers', () => {
 
     expect(result.orderIds).toEqual(['b', 'a'])
     expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['b', 'a'])
+    expect(readCachedLauncherOrderSync()).toEqual(['b', 'a'])
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -107,6 +128,44 @@ describe('launcher order helpers', () => {
 
     expect(result.orderIds).toEqual(['b'])
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('hydrates cached order synchronously before local storage resolves', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true, appIds: ['c', 'a'], updatedAt: 3 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = persistLauncherOrder(user, ['c', 'a'])
+    expect(readCachedLauncherOrderSync()).toEqual(['c', 'a'])
+    await expect(pending).resolves.toBe(true)
+    expect(readCachedLauncherOrderSync()).toEqual(['c', 'a'])
+  })
+
+  it('keeps cached user order when auth state is not resolved or offline', async () => {
+    writeCachedLauncherOrderSync(user.id, ['b', 'a'])
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await syncLauncherOrderOnAuth(null)
+
+    expect(result.orderIds).toEqual(['b', 'a'])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('uses cached user order to seed an empty cloud order', async () => {
+    writeCachedLauncherOrderSync(user.id, ['c', 'a'])
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        return jsonResponse({ ok: true, appIds: ['c', 'a'], updatedAt: 4 })
+      }
+      return jsonResponse({ ok: true, appIds: [], updatedAt: null })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await syncLauncherOrderOnAuth(user)
+
+    expect(result.orderIds).toEqual(['c', 'a'])
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PUT')
+    expect(mockStore.get('launcherOrder:user:usr_1')).toEqual(['c', 'a'])
   })
 
   it('saves local and cloud order after reorder and reports cloud failures', async () => {

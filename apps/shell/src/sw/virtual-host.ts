@@ -312,22 +312,13 @@ export function buildPwaHelperScript(
     hideShellNotice();
   }
 
-  function showShellNotice(message, buttonLabel, onButtonClick) {
+  function showShellNotice(message) {
     var el = ensureShellNotice();
     el.textContent = '';
     var text = document.createElement('span');
     text.textContent = message;
     text.style.cssText = 'min-width:0;line-height:1.4;font-weight:500;overflow-wrap:anywhere;';
     el.appendChild(text);
-    if (buttonLabel && typeof onButtonClick === 'function') {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'btn-mortix-shell-reload';
-      btn.textContent = buttonLabel;
-      btn.style.cssText = 'flex-shrink:0;cursor:pointer;border:none;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:600;background:#3b82f6;color:#fff;';
-      btn.addEventListener('click', onButtonClick);
-      el.appendChild(btn);
-    }
   }
 
   function showShellProgressNotice(message) {
@@ -417,16 +408,6 @@ export function buildPwaHelperScript(
     });
   }
 
-  function reloadNowForShellUpdate() {
-    if (shellReloadTimer) {
-      clearTimeout(shellReloadTimer);
-      shellReloadTimer = null;
-    }
-    shellReloadScheduled = true;
-    writeShellReloadGuard(Date.now());
-    window.location.reload();
-  }
-
   function handleShellControllerChange() {
     if (shellReloadScheduled) return;
     if (!shellHasController) {
@@ -451,11 +432,7 @@ export function buildPwaHelperScript(
       }
       var lastReload = readShellReloadGuard();
       if (lastReload !== null && Date.now() - lastReload < SHELL_RELOAD_GUARD_MS) {
-        showShellNotice(
-          'Mortix 已更新到最新版本，请刷新页面以应用',
-          '立即刷新',
-          reloadNowForShellUpdate
-        );
+        showShellNotice('Mortix 已更新到最新版本，请刷新页面以应用');
         return;
       }
       shellReloadScheduled = true;
@@ -782,11 +759,7 @@ export function buildPwaHelperScript(
       }
       var lastReload = readShellReloadGuard();
       if (lastReload !== null && Date.now() - lastReload < SHELL_RELOAD_GUARD_MS) {
-        showShellNotice(
-          'Mortix 已更新到最新版本，请刷新页面以应用',
-          '立即刷新',
-          reloadNowForShellUpdate
-        );
+        showShellNotice('Mortix 已更新到最新版本，请刷新页面以应用');
         return;
       }
       var message;

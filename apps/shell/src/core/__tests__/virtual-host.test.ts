@@ -592,10 +592,8 @@ describe('PWA helper shell updates in standalone sub-app pages', () => {
       (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
     )
     expect(notice?.children[0]?.textContent).toBe('Mortix 已更新到最新版本，请刷新页面以应用')
-    const button = notice?.children[1]
-    expect(button?.textContent).toBe('立即刷新')
-    button?.listeners.click?.[0]?.()
-    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(notice?.children[1]).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
   })
 })
 

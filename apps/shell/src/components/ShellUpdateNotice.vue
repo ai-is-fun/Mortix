@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import {
-  dismissShellUpdateNotice,
-  reloadForShellUpdate,
-  shellUpdate,
-} from '../core/pwa.js'
+import { dismissShellUpdateNotice, shellUpdate } from '../core/pwa.js'
 </script>
 
 <template>
@@ -34,16 +30,7 @@ import {
     <span class="notice-text">{{ shellUpdate.message }}</span>
 
     <button
-      v-if="shellUpdate.phase === 'updated'"
-      id="btn-shell-reload-now"
-      type="button"
-      class="btn btn-sm btn-primary notice-btn"
-      @click="reloadForShellUpdate"
-    >
-      立即刷新
-    </button>
-    <button
-      v-else-if="shellUpdate.phase === 'error'"
+      v-if="shellUpdate.phase === 'error'"
       id="btn-shell-update-dismiss"
       type="button"
       class="btn btn-sm btn-ghost notice-btn"
