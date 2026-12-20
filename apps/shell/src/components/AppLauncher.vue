@@ -108,6 +108,7 @@ function activateTile(app: InstalledAppRecord) {
 
 function handleTileContextMenu(app: InstalledAppRecord, event: MouseEvent) {
   if (props.editing) return
+  if (Date.now() < ignoreTouchContextMenuUntil) return
   openContextMenu(app, event.clientX, event.clientY)
 }
 
@@ -115,18 +116,41 @@ function openContextMenu(app: InstalledAppRecord, x: number, y: number) {
   if (typeof window === 'undefined') return
   const margin = 8
   const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 220 : 290
+  const menuHeight = isIframeApp(app) ? 180 : 250
   const left = Math.min(Math.max(margin, x), Math.max(margin, window.innerWidth - menuWidth - margin))
   const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - menuHeight - margin))
+  contextMenu.value = { appId: app.id, x: left, y: top }
+}
+
+function openContextMenuForTile(app: InstalledAppRecord, tile: HTMLElement) {
+  if (typeof window === 'undefined') return
+  const rect = tile.getBoundingClientRect()
+  const margin = 8
+  const menuWidth = 200
+  const menuHeight = isIframeApp(app) ? 180 : 250
+  const left = Math.min(
+    Math.max(margin, rect.left + rect.width / 2 - menuWidth / 2),
+    Math.max(margin, window.innerWidth - menuWidth - margin),
+  )
+  const spaceAbove = rect.top - margin
+  const spaceBelow = window.innerHeight - rect.bottom - margin
+  let top: number
+  if (spaceAbove >= menuHeight) {
+    top = rect.top - menuHeight - 6
+  } else if (spaceBelow >= menuHeight || spaceBelow >= spaceAbove) {
+    top = rect.bottom + 6
+  } else {
+    top = Math.max(margin, spaceAbove - 6)
+  }
+  top = Math.min(Math.max(margin, top), Math.max(margin, window.innerHeight - menuHeight - margin))
   contextMenu.value = { appId: app.id, x: left, y: top }
 }
 
 function openContextMenuFromElement(app: InstalledAppRecord, event: Event) {
   const current = event.currentTarget as HTMLElement | null
   const tile = current?.closest('.launcher-tile') as HTMLElement | null
-  const rect = (tile ?? current)?.getBoundingClientRect()
-  if (rect) {
-    openContextMenu(app, rect.right - 12, rect.top + 16)
+  if (tile) {
+    openContextMenuForTile(app, tile)
   } else {
     openContextMenu(app, window.innerWidth / 2, window.innerHeight / 2)
   }
@@ -134,6 +158,10 @@ function openContextMenuFromElement(app: InstalledAppRecord, event: Event) {
 
 function closeContextMenu() {
   contextMenu.value = null
+  clearLongPressReleaseGuard()
+  if (!draggingId.value) {
+    suppressClickUntil = 0
+  }
 }
 
 function menuOpen(app: InstalledAppRecord) {
@@ -162,18 +190,64 @@ function menuUninstall(app: InstalledAppRecord) {
   emit('uninstall', app)
 }
 
+let ignoreBackdropClickUntil = 0
+let ignoreTouchContextMenuUntil = 0
+let longPressCleanup: (() => void) | null = null
+let longPressGuardTimer: ReturnType<typeof setTimeout> | null = null
+
+const LONG_PRESS_DELAY_MS = 420
+
+function clearLongPressReleaseGuard() {
+  longPressCleanup?.()
+  longPressCleanup = null
+  if (longPressGuardTimer !== null) {
+    clearTimeout(longPressGuardTimer)
+    longPressGuardTimer = null
+  }
+}
+
+function armLongPressReleaseGuard() {
+  clearLongPressReleaseGuard()
+  const onRelease = () => {
+    ignoreBackdropClickUntil = Date.now() + 400
+    suppressClickUntil = Date.now() + 400
+    clearLongPressReleaseGuard()
+  }
+  window.addEventListener('pointerup', onRelease, true)
+  window.addEventListener('pointercancel', onRelease, true)
+  window.addEventListener('touchend', onRelease, true)
+  window.addEventListener('touchcancel', onRelease, true)
+  longPressCleanup = () => {
+    window.removeEventListener('pointerup', onRelease, true)
+    window.removeEventListener('pointercancel', onRelease, true)
+    window.removeEventListener('touchend', onRelease, true)
+    window.removeEventListener('touchcancel', onRelease, true)
+  }
+  longPressGuardTimer = setTimeout(() => {
+    longPressCleanup?.()
+    longPressCleanup = null
+    longPressGuardTimer = null
+  }, 5000)
+}
+
+function handleMenuBackdropClick() {
+  if (Date.now() < ignoreBackdropClickUntil) return
+  closeContextMenu()
+}
+
 const dragOptions = computed(() => ({
   animation: 180,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
   forceFallback: true,
   fallbackOnBody: true,
-  fallbackTolerance: 4,
+  fallbackTolerance: 6,
   ghostClass: 'tile-ghost',
   chosenClass: 'tile-chosen',
   dragClass: 'tile-drag',
-  delay: 180,
+  delay: props.editing ? 0 : LONG_PRESS_DELAY_MS,
   delayOnTouchOnly: true,
-  touchStartThreshold: 5,
+  supportPointer: false,
+  touchStartThreshold: 8,
   filter: '.tile-menu-btn',
   preventOnFilter: false,
   disabled: !canDragNow(),
@@ -190,6 +264,24 @@ watch(
     suppressClickUntil = 0
   },
 )
+
+function isTouchOriginalEvent(originalEvent?: Event): boolean {
+  if (!originalEvent) return false
+  const pointerType = (originalEvent as PointerEvent).pointerType
+  if (pointerType) return pointerType === 'touch'
+  return 'touches' in originalEvent
+}
+
+function handleDragChoose(event: { item?: HTMLElement; originalEvent?: Event }) {
+  if (props.editing || !event.item) return
+  if (!isTouchOriginalEvent(event.originalEvent)) return
+  const app = props.apps.find((item) => item.id === event.item?.dataset.appId)
+  if (!app) return
+  suppressClickUntil = Number.MAX_SAFE_INTEGER
+  ignoreTouchContextMenuUntil = Date.now() + 900
+  openContextMenuForTile(app, event.item)
+  armLongPressReleaseGuard()
+}
 
 function handleDragStart(event: { item?: HTMLElement }) {
   closeContextMenu()
@@ -224,6 +316,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearLongPressReleaseGuard()
   document.removeEventListener('keydown', handleDocumentKeydown)
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportChange, true)
@@ -299,6 +392,7 @@ onBeforeUnmount(() => {
         class="launcher-grid"
         :class="{ 'is-dragging': draggingId, 'is-editing': editing }"
         v-bind="dragOptions"
+        @choose="handleDragChoose"
         @start="handleDragStart"
         @end="handleDragEnd"
       >
@@ -366,8 +460,8 @@ onBeforeUnmount(() => {
       <div
         v-if="contextMenu && menuApp"
         class="launcher-menu-backdrop"
-        @click="closeContextMenu"
-        @contextmenu.prevent="closeContextMenu"
+        @click="handleMenuBackdropClick"
+        @contextmenu.prevent="handleMenuBackdropClick"
       />
       <div
         v-if="contextMenu && menuApp"
@@ -526,7 +620,7 @@ onBeforeUnmount(() => {
   -webkit-touch-callout: none;
   touch-action: pan-y;
   outline: none;
-  transition: background-color 140ms ease, transform 140ms ease, opacity 140ms ease;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
 .launcher-tile:hover {
@@ -538,7 +632,7 @@ onBeforeUnmount(() => {
 }
 
 .launcher-tile:active {
-  transform: scale(0.97);
+  background: var(--bg-subtle);
 }
 
 .launcher-tile.menu-open {
@@ -570,8 +664,7 @@ onBeforeUnmount(() => {
   border-radius: 14px;
   background: var(--bg-surface);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--border);
-  opacity: 0.96;
-  scale: 1.04;
+  transition: none;
   pointer-events: none;
 }
 
