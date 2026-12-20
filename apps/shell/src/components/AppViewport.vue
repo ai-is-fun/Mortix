@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { InstalledAppRecord, MortixHostMenuAnchor } from '@mortix/sdk'
+import type { InstalledAppRecord, MortixHostMenuAnchor, MortixHostMenuView } from '@mortix/sdk'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { getAppRouteBase } from '../core/base-url.js'
 import { getAppIconSrc } from '../core/iframe-apps.js'
@@ -10,7 +10,11 @@ const props = defineProps<{
   app: InstalledAppRecord
   allApps: InstalledAppRecord[]
   shellHeaderVisible?: boolean
-  hostMenuRequest?: { id: number; anchor?: MortixHostMenuAnchor } | null
+  hostMenuRequest?: {
+    id: number
+    anchor?: MortixHostMenuAnchor
+    view?: MortixHostMenuView
+  } | null
 }>()
 
 const emit = defineEmits<{
@@ -25,6 +29,7 @@ const iframeEl = ref<HTMLIFrameElement | null>(null)
 const reloadNonce = ref(0)
 const menuOpen = ref(false)
 const hostMenuOpen = ref(false)
+const hostMenuView = ref<MortixHostMenuView>('menu')
 const hostMenuAnchor = ref<MortixHostMenuAnchor | null>(null)
 const hostMenuRef = ref<HTMLElement | null>(null)
 
@@ -45,8 +50,11 @@ const hostMenuStyle = computed<Record<string, string>>(() => {
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0
   const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0
   const margin = 8
+  const preferredWidth = hostMenuView.value === 'switcher' ? 300 : 260
+  const menuWidth = Math.min(preferredWidth, Math.max(200, viewportWidth - margin * 2))
   if (!anchor || viewportWidth <= 0 || viewportHeight <= 0) {
     return {
+      width: `${menuWidth}px`,
       top: 'calc(10px + env(safe-area-inset-top, 0px))',
       right: 'max(10px, env(safe-area-inset-right, 0px))',
     }
@@ -54,7 +62,6 @@ const hostMenuStyle = computed<Record<string, string>>(() => {
 
   const clamp = (value: number, min: number, max: number) =>
     Math.min(Math.max(value, min), Math.max(min, max))
-  const menuWidth = Math.min(260, Math.max(200, viewportWidth - margin * 2))
   const style: Record<string, string> = { width: `${menuWidth}px` }
 
   const spaceBelow = viewportHeight - anchor.bottom - margin
@@ -92,6 +99,7 @@ watch(
     const request = props.hostMenuRequest
     if (!request) return
     hostMenuAnchor.value = request.anchor ?? null
+    hostMenuView.value = request.view ?? 'menu'
     hostMenuOpen.value = true
     menuOpen.value = false
   },
@@ -176,6 +184,13 @@ function handleHostMenuSwitcherChange(ev: Event) {
   hostMenuOpen.value = false
   if (found && found.id !== props.app.id) {
     emit('switchApp', found)
+  }
+}
+
+function handleHostSwitcherPick(item: InstalledAppRecord) {
+  hostMenuOpen.value = false
+  if (item.id !== props.app.id) {
+    emit('switchApp', item)
   }
 }
 
@@ -372,92 +387,133 @@ function handleUninstallFromHostMenu() {
         ref="hostMenuRef"
         class="host-menu"
         :style="hostMenuStyle"
-        role="menu"
-        aria-label="Mortix 应用菜单"
+        :role="hostMenuView === 'switcher' ? 'dialog' : 'menu'"
+        :aria-label="hostMenuView === 'switcher' ? '切换应用' : 'Mortix 应用菜单'"
         tabindex="-1"
       >
-        <div class="host-menu-head">
-          <AppIcon
-            :src="iconSrc"
-            :name="app.manifest.name"
-            :theme-color="app.manifest.themeColor"
-            :size="28"
-          />
-          <div class="host-menu-title">
-            <span class="host-menu-app-name">{{ app.manifest.name }}</span>
-            <span class="host-menu-app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
+        <template v-if="hostMenuView === 'switcher'">
+          <div class="host-menu-head host-switcher-head">
+            <span class="host-menu-app-name">切换应用</span>
+            <span class="host-menu-app-ver">{{ allApps.length }} 个</span>
           </div>
-        </div>
-
-        <div v-if="allApps.length > 1" class="host-menu-switcher">
-          <label class="host-menu-field-label" for="host-menu-app-switcher">切换应用</label>
-          <select
-            id="host-menu-app-switcher"
-            class="host-menu-select"
-            :value="app.id"
-            aria-label="切换已安装应用"
-            @change="handleHostMenuSwitcherChange"
+          <div
+            v-if="allApps.length > 1"
+            class="host-switcher-list"
+            role="listbox"
+            aria-label="选择要切换的应用"
           >
-            <option v-for="item in allApps" :key="item.id" :value="item.id">
-              {{ item.manifest.name }}
-            </option>
-          </select>
-        </div>
+            <button
+              v-for="item in allApps"
+              :key="item.id"
+              type="button"
+              class="host-switcher-item"
+              :class="{ active: item.id === app.id }"
+              role="option"
+              :aria-selected="item.id === app.id"
+              @click="handleHostSwitcherPick(item)"
+            >
+              <AppIcon
+                :src="getAppIconSrc(item)"
+                :name="item.manifest.name"
+                :theme-color="item.manifest.themeColor"
+                :size="32"
+              />
+              <span class="host-switcher-info">
+                <span class="host-switcher-name">{{ item.manifest.name }}</span>
+                <span class="host-switcher-meta">
+                  {{ isIframeApp(item) ? '在线' : `v${item.manifest.version}` }}
+                </span>
+              </span>
+              <span v-if="item.id === app.id" class="host-switcher-current">当前</span>
+            </button>
+          </div>
+          <div v-else class="host-switcher-empty">还没有其他已安装应用</div>
+        </template>
 
-        <div class="host-menu-divider" />
+        <template v-else>
+          <div class="host-menu-head">
+            <AppIcon
+              :src="iconSrc"
+              :name="app.manifest.name"
+              :theme-color="app.manifest.themeColor"
+              :size="28"
+            />
+            <div class="host-menu-title">
+              <span class="host-menu-app-name">{{ app.manifest.name }}</span>
+              <span class="host-menu-app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
+            </div>
+          </div>
 
-        <button
-          id="btn-host-menu-back"
-          type="button"
-          class="host-menu-item"
-          role="menuitem"
-          @click="handleHostMenuBack"
-        >
-          返回 Mortix
-        </button>
-        <button
-          id="btn-host-menu-reload"
-          type="button"
-          class="host-menu-item"
-          role="menuitem"
-          @click="reloadFrameFromHostMenu"
-        >
-          重新加载应用
-        </button>
-        <a
-          v-if="iframeApp && iframeUrl"
-          id="btn-host-menu-external"
-          :href="iframeUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="host-menu-item host-menu-item-link"
-          role="menuitem"
-          @click="closeHostMenu"
-        >
-          在新窗口打开
-        </a>
-        <button
-          v-else
-          id="btn-host-menu-desktop"
-          type="button"
-          class="host-menu-item"
-          role="menuitem"
-          @click="handleInstallFromHostMenu"
-        >
-          安装到桌面 (独立 PWA)
-        </button>
+          <div v-if="allApps.length > 1" class="host-menu-switcher">
+            <label class="host-menu-field-label" for="host-menu-app-switcher">切换应用</label>
+            <select
+              id="host-menu-app-switcher"
+              class="host-menu-select"
+              :value="app.id"
+              aria-label="切换已安装应用"
+              @change="handleHostMenuSwitcherChange"
+            >
+              <option v-for="item in allApps" :key="item.id" :value="item.id">
+                {{ item.manifest.name }}
+              </option>
+            </select>
+          </div>
 
-        <div class="host-menu-divider" />
+          <div class="host-menu-divider" />
 
-        <button
-          id="btn-host-menu-uninstall"
-          type="button"
-          class="host-menu-item host-menu-item-danger"
-          role="menuitem"
-          @click="handleUninstallFromHostMenu"
-        >
-          卸载此应用
-        </button>
+          <button
+            id="btn-host-menu-back"
+            type="button"
+            class="host-menu-item"
+            role="menuitem"
+            @click="handleHostMenuBack"
+          >
+            返回 Mortix
+          </button>
+          <button
+            id="btn-host-menu-reload"
+            type="button"
+            class="host-menu-item"
+            role="menuitem"
+            @click="reloadFrameFromHostMenu"
+          >
+            重新加载应用
+          </button>
+          <a
+            v-if="iframeApp && iframeUrl"
+            id="btn-host-menu-external"
+            :href="iframeUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="host-menu-item host-menu-item-link"
+            role="menuitem"
+            @click="closeHostMenu"
+          >
+            在新窗口打开
+          </a>
+          <button
+            v-else
+            id="btn-host-menu-desktop"
+            type="button"
+            class="host-menu-item"
+            role="menuitem"
+            @click="handleInstallFromHostMenu"
+          >
+            安装到桌面 (独立 PWA)
+          </button>
+
+          <div class="host-menu-divider" />
+
+          <button
+            id="btn-host-menu-uninstall"
+            type="button"
+            class="host-menu-item host-menu-item-danger"
+            role="menuitem"
+            @click="handleUninstallFromHostMenu"
+          >
+            卸载此应用
+          </button>
+        </template>
       </div>
     </Teleport>
   </div>
@@ -685,6 +741,77 @@ function handleUninstallFromHostMenu() {
   padding: 8px 10px 10px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
+}
+
+.host-switcher-head {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.host-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.host-switcher-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.host-switcher-item:hover {
+  background: var(--bg-subtle);
+}
+
+.host-switcher-item.active {
+  background: var(--accent-soft);
+}
+
+.host-switcher-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.host-switcher-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.host-switcher-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.host-switcher-current {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.host-switcher-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .host-menu-title {

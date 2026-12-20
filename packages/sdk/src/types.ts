@@ -122,9 +122,16 @@ export interface MortixHostMenuRegistration {
   shellHeaderHidden: boolean
 }
 
+export type MortixHostMenuView = 'menu' | 'switcher'
+
+export interface MortixHostMenuOpenOptions {
+  view?: MortixHostMenuView
+}
+
 export interface MortixHostMenu {
   register(): Promise<MortixHostMenuRegistration>
-  open(anchor?: MortixHostMenuAnchor): void
+  open(anchor?: MortixHostMenuAnchor, options?: MortixHostMenuOpenOptions): void
+  openAppSwitcher(anchor?: MortixHostMenuAnchor): void
 }
 
 export type RpcEvent =
@@ -142,6 +149,7 @@ export type RpcEvent =
       event: 'host-menu-open'
       payload: {
         anchor?: MortixHostMenuAnchor
+        view?: MortixHostMenuView
       }
     }
 

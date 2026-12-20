@@ -5,6 +5,7 @@ import type {
   MortixAccount,
   MortixAppManifest,
   MortixHostMenuAnchor,
+  MortixHostMenuView,
   ThemeMode,
 } from '@mortix/sdk'
 import {
@@ -80,7 +81,11 @@ const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
 const hostMenuStatus = ref<HostMenuStatus>('pending')
-const hostMenuRequest = ref<{ id: number; anchor?: MortixHostMenuAnchor } | null>(null)
+const hostMenuRequest = ref<{
+  id: number
+  anchor?: MortixHostMenuAnchor
+  view?: MortixHostMenuView
+} | null>(null)
 let hostMenuRequestSeq = 0
 let hostMenuDetectionTimer: ReturnType<typeof setTimeout> | null = null
 const hostMenuUnsupportedKeys = new Set<string>()
@@ -164,10 +169,10 @@ const hostBridge = createHostBridge({
     hostMenuUnsupportedKeys.delete(hostMenuCacheKey(app))
     hostMenuStatus.value = 'supported'
   },
-  onHostMenuOpen: (anchor) => {
+  onHostMenuOpen: (anchor, view = 'menu') => {
     if (hostMenuStatus.value !== 'supported') return
     hostMenuRequestSeq += 1
-    hostMenuRequest.value = { id: hostMenuRequestSeq, anchor }
+    hostMenuRequest.value = { id: hostMenuRequestSeq, anchor, view }
   },
 })
 

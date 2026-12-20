@@ -125,6 +125,42 @@ describe('Mortix SDK host menu', () => {
     })
   })
 
+  it('requests the app switcher view directly', async () => {
+    const win = createFakeWindow({
+      handleRequest: (req) =>
+        registerResponse(req, { supported: true, shellHeaderHidden: true }),
+    })
+    vi.stubGlobal('window', win)
+
+    const mortix = createMortixApp({ appId: 'demo-app' })
+    await mortix.hostMenu.register()
+
+    mortix.hostMenu.openAppSwitcher({ top: 10, right: 100, bottom: 40, left: 60 })
+    const switcherCall = win.parent.postMessage.mock.calls[1]
+    expect(switcherCall?.[0]).toMatchObject({
+      channel: MORTIX_RPC_CHANNEL,
+      type: 'event',
+      event: 'host-menu-open',
+      payload: {
+        anchor: { top: 10, right: 100, bottom: 40, left: 60 },
+        view: 'switcher',
+      },
+    })
+
+    mortix.hostMenu.open(
+      { top: 20, right: 120, bottom: 50, left: 80 },
+      { view: 'menu' },
+    )
+    const menuCall = win.parent.postMessage.mock.calls[2]
+    expect(menuCall?.[0]).toMatchObject({
+      event: 'host-menu-open',
+      payload: {
+        anchor: { top: 20, right: 120, bottom: 50, left: 80 },
+        view: 'menu',
+      },
+    })
+  })
+
   it('keeps standalone mode as a no-op', async () => {
     const win = createFakeWindow({ embedded: false })
     vi.stubGlobal('window', win)

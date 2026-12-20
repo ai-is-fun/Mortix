@@ -8,6 +8,7 @@ import {
   type InstalledAppRecord,
   type MortixHostMenuAnchor,
   type MortixHostMenuRegistration,
+  type MortixHostMenuView,
   type MortixSyncPullOptions,
   type MortixSyncWriteOptions,
   type ResolvedTheme,
@@ -22,7 +23,7 @@ export interface HostBridgeOptions {
   onToast: (message: string, variant?: ToastVariant) => void
   getTheme: () => ResolvedTheme
   onHostMenuRegister?: (app: InstalledAppRecord) => void
-  onHostMenuOpen?: (anchor?: MortixHostMenuAnchor) => void
+  onHostMenuOpen?: (anchor?: MortixHostMenuAnchor, view?: MortixHostMenuView) => void
 }
 
 export interface HostBridge {
@@ -209,7 +210,9 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
 
     if (data.type === 'event') {
       if (data.event === 'host-menu-open') {
-        options.onHostMenuOpen?.(sanitizeHostMenuAnchor(data.payload?.anchor))
+        const view: MortixHostMenuView =
+          data.payload?.view === 'switcher' ? 'switcher' : 'menu'
+        options.onHostMenuOpen?.(sanitizeHostMenuAnchor(data.payload?.anchor), view)
       }
       return
     }

@@ -208,10 +208,56 @@ async function initHostMenu() {
   hostMenuAvailable.value = registration.supported
 }
 
-function openHostMenu(ev: MouseEvent) {
+const HOST_MENU_LONG_PRESS_MS = 450
+let hostMenuPressTimer: ReturnType<typeof setTimeout> | null = null
+let hostMenuPressStart: { x: number; y: number } | null = null
+let hostMenuLongPressFired = false
+
+function clearHostMenuPress() {
+  if (hostMenuPressTimer !== null) {
+    clearTimeout(hostMenuPressTimer)
+    hostMenuPressTimer = null
+  }
+  hostMenuPressStart = null
+}
+
+function hostMenuAnchor(target: EventTarget | null) {
+  return target instanceof HTMLElement ? target.getBoundingClientRect() : undefined
+}
+
+function handleHostMenuPointerDown(ev: PointerEvent) {
+  if (ev.pointerType === 'mouse' && ev.button !== 0) return
+  clearHostMenuPress()
+  hostMenuLongPressFired = false
   const target = ev.currentTarget
-  const anchor = target instanceof HTMLElement ? target.getBoundingClientRect() : undefined
-  mortix.hostMenu.open(anchor)
+  hostMenuPressStart = { x: ev.clientX, y: ev.clientY }
+  hostMenuPressTimer = setTimeout(() => {
+    hostMenuPressTimer = null
+    hostMenuPressStart = null
+    hostMenuLongPressFired = true
+    mortix.hostMenu.openAppSwitcher(hostMenuAnchor(target))
+  }, HOST_MENU_LONG_PRESS_MS)
+}
+
+function handleHostMenuPointerMove(ev: PointerEvent) {
+  if (!hostMenuPressStart) return
+  const dx = ev.clientX - hostMenuPressStart.x
+  const dy = ev.clientY - hostMenuPressStart.y
+  if (dx * dx + dy * dy > 100) {
+    clearHostMenuPress()
+  }
+}
+
+function handleHostMenuPressEnd() {
+  clearHostMenuPress()
+}
+
+function handleHostMenuClick(ev: MouseEvent) {
+  if (hostMenuLongPressFired) {
+    hostMenuLongPressFired = false
+    return
+  }
+  mortix.hostMenu.open(hostMenuAnchor(ev.currentTarget))
 }
 
 onMounted(async () => {
@@ -279,8 +325,14 @@ onBeforeUnmount(() => {
             type="button"
             class="host-menu-btn"
             aria-label="打开 Mortix 菜单"
-            title="Mortix 菜单"
-            @click="openHostMenu"
+            title="Mortix 菜单（长按切换应用）"
+            @pointerdown="handleHostMenuPointerDown"
+            @pointermove="handleHostMenuPointerMove"
+            @pointerup="handleHostMenuPressEnd"
+            @pointercancel="handleHostMenuPressEnd"
+            @pointerleave="handleHostMenuPressEnd"
+            @click="handleHostMenuClick"
+            @contextmenu.prevent
           >
             ⋯
           </button>
@@ -364,8 +416,14 @@ onBeforeUnmount(() => {
               type="button"
               class="host-menu-btn editor-host-menu-btn"
               aria-label="打开 Mortix 菜单"
-              title="Mortix 菜单"
-              @click="openHostMenu"
+              title="Mortix 菜单（长按切换应用）"
+              @pointerdown="handleHostMenuPointerDown"
+              @pointermove="handleHostMenuPointerMove"
+              @pointerup="handleHostMenuPressEnd"
+              @pointercancel="handleHostMenuPressEnd"
+              @pointerleave="handleHostMenuPressEnd"
+              @click="handleHostMenuClick"
+              @contextmenu.prevent
             >
               ⋯
             </button>
@@ -503,6 +561,9 @@ button {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .host-menu-btn:hover {

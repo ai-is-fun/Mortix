@@ -107,14 +107,26 @@ describe('host bridge host menu', () => {
     }
     win.dispatchMessage({ source: sourceWindow, data: event })
 
-    expect(onHostMenuOpen).toHaveBeenCalledWith({
-      top: 10,
-      right: 100,
-      bottom: 40,
-      left: 60,
-      width: 40,
-      height: 30,
-    })
+    expect(onHostMenuOpen).toHaveBeenCalledWith(
+      {
+        top: 10,
+        right: 100,
+        bottom: 40,
+        left: 60,
+        width: 40,
+        height: 30,
+      },
+      'menu',
+    )
+
+    const switcherEvent: RpcEvent = {
+      channel: MORTIX_RPC_CHANNEL,
+      type: 'event',
+      event: 'host-menu-open',
+      payload: { view: 'switcher' },
+    }
+    win.dispatchMessage({ source: sourceWindow, data: switcherEvent })
+    expect(onHostMenuOpen).toHaveBeenLastCalledWith(undefined, 'switcher')
 
     bridge.destroy()
   })

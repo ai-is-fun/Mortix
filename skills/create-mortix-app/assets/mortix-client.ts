@@ -49,9 +49,16 @@ export interface MortixHostMenuRegistration {
   shellHeaderHidden: boolean
 }
 
+export type MortixHostMenuView = 'menu' | 'switcher'
+
+export interface MortixHostMenuOpenOptions {
+  view?: MortixHostMenuView
+}
+
 export interface MortixHostMenu {
   register(): Promise<MortixHostMenuRegistration>
-  open(anchor?: MortixHostMenuAnchor): void
+  open(anchor?: MortixHostMenuAnchor, options?: MortixHostMenuOpenOptions): void
+  openAppSwitcher(anchor?: MortixHostMenuAnchor): void
 }
 
 export interface MortixAppClient {
@@ -110,6 +117,7 @@ type RpcEvent =
       event: 'host-menu-open'
       payload: {
         anchor?: MortixHostMenuAnchor
+        view?: MortixHostMenuView
       }
     }
 
@@ -485,6 +493,23 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
 
     window.addEventListener('message', onMessage)
 
+    const postHostMenuEvent = (
+      anchor?: MortixHostMenuAnchor,
+      view?: MortixHostMenuView,
+    ) => {
+      const safeAnchor = sanitizeHostMenuAnchor(anchor)
+      const payload: { anchor?: MortixHostMenuAnchor; view?: MortixHostMenuView } = {}
+      if (safeAnchor) payload.anchor = safeAnchor
+      if (view) payload.view = view
+      const ev: RpcEvent = {
+        channel: MORTIX_RPC_CHANNEL,
+        type: 'event',
+        event: 'host-menu-open',
+        payload,
+      }
+      window.parent.postMessage(ev, targetOrigin)
+    }
+
     const callHost = <T>(method: RpcMethod, params?: unknown): Promise<T> => {
       const requestId = `req_${++reqSeq}_${Date.now()}`
       return new Promise<T>((resolve, reject) => {
@@ -532,15 +557,13 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
             return { supported: false, shellHeaderHidden: false }
           }
         },
-        open: (anchor?: MortixHostMenuAnchor) => {
-          const safeAnchor = sanitizeHostMenuAnchor(anchor)
-          const ev: RpcEvent = {
-            channel: MORTIX_RPC_CHANNEL,
-            type: 'event',
-            event: 'host-menu-open',
-            payload: safeAnchor ? { anchor: safeAnchor } : {},
-          }
-          window.parent.postMessage(ev, targetOrigin)
+        open: (anchor?: MortixHostMenuAnchor, options?: MortixHostMenuOpenOptions) => {
+          const view =
+            options?.view === 'menu' || options?.view === 'switcher' ? options.view : undefined
+          postHostMenuEvent(anchor, view)
+        },
+        openAppSwitcher: (anchor?: MortixHostMenuAnchor) => {
+          postHostMenuEvent(anchor, 'switcher')
         },
       },
       notify: (message: string, variant: ToastVariant = 'info') =>
@@ -585,6 +608,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
     hostMenu: {
       register: async () => ({ supported: false, shellHeaderHidden: false }),
       open: () => {},
+      openAppSwitcher: () => {},
     },
     notify: async (message: string, variant: ToastVariant = 'info') => {
       showStandaloneToast(message, variant)

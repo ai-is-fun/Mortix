@@ -136,11 +136,17 @@ const registration = await mortix.hostMenu.register()
 
 // 触发按钮点击时调用，可选传入按钮的 getBoundingClientRect() 让菜单位置贴靠按钮
 mortix.hostMenu.open(buttonEl.getBoundingClientRect())
+
+// 移动端长按按钮时，直接弹出应用切换列表（若宿主暂不支持该视图会回退为普通菜单）
+mortix.hostMenu.openAppSwitcher(buttonEl.getBoundingClientRect())
+
+// 等价于：mortix.hostMenu.open(anchor, { view: 'switcher' })
 ```
 
 - 常见做法：模块初始化时先用 `mortix.mode === 'embedded'` 控制按钮初始显隐，挂载后再以 `registration.supported` 为准；独立窗口（`/p/<appId>/`、PWA、本地 dev）下按钮应隐藏。
 - 壳子菜单会展示当前壳子 header 的全部功能，子应用不需要自己实现返回、重载、卸载或切换应用逻辑。
 - 未调用 `register()` 的子应用（以及跨域在线网址应用）会在探测超时后显示原有壳子 header，互不影响。
+- 长按手势由子应用触发按钮自行绑定（`pointerdown` 计时约 `450ms`，`pointermove` 偏移超过阈值或 `pointerup/cancel/leave` 时取消，并 `@contextmenu.prevent` 防止系统菜单），长按触发后需拦截紧随其后的 `click`，避免再次打开完整菜单。
 
 ---
 
@@ -198,7 +204,7 @@ mortix.hostMenu.open(buttonEl.getBoundingClientRect())
 }
 ```
 
-6. 唤起宿主菜单事件（子应用 → 宿主，一般由 `mortix.hostMenu.open()` 发出）：
+6. 唤起宿主菜单事件（子应用 → 宿主，一般由 `mortix.hostMenu.open()` / `mortix.hostMenu.openAppSwitcher()` 发出）：
 
 ```json
 {
@@ -206,10 +212,13 @@ mortix.hostMenu.open(buttonEl.getBoundingClientRect())
   "type": "event",
   "event": "host-menu-open",
   "payload": {
-    "anchor": { "top": 12, "right": 360, "bottom": 46, "left": 326, "width": 34, "height": 34 }
+    "anchor": { "top": 12, "right": 360, "bottom": 46, "left": 326, "width": 34, "height": 34 },
+    "view": "switcher"
   }
 }
 ```
+
+`view` 可选，缺省为 `"menu"`（完整宿主菜单）；`"switcher"` 表示直接展示应用切换列表。
 
 建议对每个 RPC 请求设置 `8000ms` 超时以防死等。
 
