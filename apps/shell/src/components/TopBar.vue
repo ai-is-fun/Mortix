@@ -17,6 +17,7 @@ const props = defineProps<{
   authLoading: boolean
   checkingUpdates?: boolean
   updateCount?: number
+  editingLauncher?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -26,6 +27,7 @@ const emit = defineEmits<{
   (e: 'login'): void
   (e: 'logout'): void
   (e: 'checkUpdates'): void
+  (e: 'toggleEditLauncher'): void
 }>()
 
 const themeOptions: { value: ThemeMode; label: string }[] = [
@@ -38,6 +40,7 @@ const logoSrc = withBase('favicon.svg')
 const shellVersion = SHELL_APP_VERSION
 const accountMenuOpen = ref(false)
 const accountMenuRef = ref<HTMLElement | null>(null)
+const accountMenuPos = ref({ top: 0, right: 12 })
 
 const themeLabel = computed(
   () => themeOptions.find((item) => item.value === props.themeMode)?.label ?? '跟随系统',
@@ -97,8 +100,38 @@ function cycleTheme(current: ThemeMode) {
   }
 }
 
+const accountMenuStyle = computed(() => ({
+  top: `${accountMenuPos.value.top}px`,
+  right: `${accountMenuPos.value.right}px`,
+  maxHeight: `calc(100dvh - ${accountMenuPos.value.top}px - 12px)`,
+}))
+
+function updateAccountMenuPosition() {
+  if (typeof window === 'undefined') return
+  const rect = accountMenuRef.value?.getBoundingClientRect()
+  if (!rect) return
+  accountMenuPos.value = {
+    top: Math.round(rect.bottom + 8),
+    right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+  }
+}
+
+function closeAccountMenu() {
+  accountMenuOpen.value = false
+}
+
 function toggleAccountMenu() {
-  accountMenuOpen.value = !accountMenuOpen.value
+  if (accountMenuOpen.value) {
+    accountMenuOpen.value = false
+    return
+  }
+  updateAccountMenuPosition()
+  accountMenuOpen.value = true
+}
+
+function handleEditLauncher() {
+  accountMenuOpen.value = false
+  emit('toggleEditLauncher')
 }
 
 function openAdminCenter() {
@@ -111,16 +144,15 @@ function handleLogout() {
   emit('logout')
 }
 
-function handleDocumentClick(event: MouseEvent) {
-  if (!accountMenuOpen.value) return
-  const root = accountMenuRef.value
-  if (root && event.target instanceof Node && root.contains(event.target)) return
-  accountMenuOpen.value = false
-}
-
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     accountMenuOpen.value = false
+  }
+}
+
+function handleViewportResize() {
+  if (accountMenuOpen.value) {
+    updateAccountMenuPosition()
   }
 }
 
@@ -132,13 +164,13 @@ watch(
 )
 
 onMounted(() => {
-  document.addEventListener('click', handleDocumentClick)
   document.addEventListener('keydown', handleDocumentKeydown)
+  window.addEventListener('resize', handleViewportResize)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('click', handleDocumentClick)
   document.removeEventListener('keydown', handleDocumentKeydown)
+  window.removeEventListener('resize', handleViewportResize)
 })
 </script>
 
@@ -174,6 +206,44 @@ onBeforeUnmount(() => {
         >
           安装<span class="install-brand-suffix"> Mortix</span>
         </button>
+        <button
+          id="btn-check-app-updates"
+          type="button"
+          class="icon-btn update-check-btn"
+          :class="{ 'has-updates': (updateCount ?? 0) > 0, 'is-checking': checkingUpdates }"
+          :disabled="checkingUpdates"
+          :title="updateCheckTitle"
+          :aria-label="updateCheckTitle"
+          :aria-busy="checkingUpdates"
+          @click="emit('checkUpdates')"
+        >
+          <svg
+            class="update-check-icon"
+            :class="{ spinning: checkingUpdates }"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+            <path d="M3 21v-5h5" />
+            <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+          <span
+            v-if="(updateCount ?? 0) > 0 && !checkingUpdates"
+            class="update-check-badge"
+            aria-hidden="true"
+          >
+            {{ updateCountLabel }}
+          </span>
+        </button>
+
         <button
           id="btn-theme-cycle"
           type="button"
@@ -228,44 +298,6 @@ onBeforeUnmount(() => {
           </svg>
         </button>
 
-        <button
-          id="btn-check-app-updates"
-          type="button"
-          class="icon-btn update-check-btn"
-          :class="{ 'has-updates': (updateCount ?? 0) > 0, 'is-checking': checkingUpdates }"
-          :disabled="checkingUpdates"
-          :title="updateCheckTitle"
-          :aria-label="updateCheckTitle"
-          :aria-busy="checkingUpdates"
-          @click="emit('checkUpdates')"
-        >
-          <svg
-            class="update-check-icon"
-            :class="{ spinning: checkingUpdates }"
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="17"
-            height="17"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
-            <path d="M3 21v-5h5" />
-            <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
-            <path d="M21 3v5h-5" />
-          </svg>
-          <span
-            v-if="(updateCount ?? 0) > 0 && !checkingUpdates"
-            class="update-check-badge"
-            aria-hidden="true"
-          >
-            {{ updateCountLabel }}
-          </span>
-        </button>
-
         <div v-if="user" ref="accountMenuRef" class="account-menu">
           <button
             id="btn-account-menu"
@@ -293,31 +325,6 @@ onBeforeUnmount(() => {
               <path d="m6 9 6 6 6-6" />
             </svg>
           </button>
-          <div v-if="accountMenuOpen" class="account-dropdown" role="menu">
-            <div class="account-meta">
-              <strong>{{ userDisplayName }}</strong>
-              <span>@{{ user.username }} · {{ roleLabel }}</span>
-            </div>
-            <button
-              v-if="user.role === 'admin'"
-              id="btn-account-admin"
-              type="button"
-              class="menu-item"
-              role="menuitem"
-              @click="openAdminCenter"
-            >
-              管理中心
-            </button>
-            <button
-              id="btn-logout"
-              type="button"
-              class="menu-item danger"
-              role="menuitem"
-              @click="handleLogout"
-            >
-              退出登录
-            </button>
-          </div>
         </div>
 
         <button
@@ -335,6 +342,50 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </header>
+
+  <Teleport to="body">
+    <template v-if="accountMenuOpen && user">
+      <div
+        class="account-menu-backdrop"
+        @click="closeAccountMenu"
+        @contextmenu.prevent="closeAccountMenu"
+      />
+      <div class="account-dropdown" role="menu" :style="accountMenuStyle">
+        <div class="account-meta">
+          <strong>{{ userDisplayName }}</strong>
+          <span>@{{ user.username }} · {{ roleLabel }}</span>
+        </div>
+        <button
+          id="btn-account-edit-launcher"
+          type="button"
+          class="menu-item"
+          role="menuitem"
+          @click="handleEditLauncher"
+        >
+          {{ editingLauncher ? '完成编辑' : '编辑应用排序' }}
+        </button>
+        <button
+          v-if="user.role === 'admin'"
+          id="btn-account-admin"
+          type="button"
+          class="menu-item"
+          role="menuitem"
+          @click="openAdminCenter"
+        >
+          管理中心
+        </button>
+        <button
+          id="btn-logout"
+          type="button"
+          class="menu-item danger"
+          role="menuitem"
+          @click="handleLogout"
+        >
+          退出登录
+        </button>
+      </div>
+    </template>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -571,12 +622,19 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.account-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  background: transparent;
+}
+
 .account-dropdown {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 60;
+  position: fixed;
+  z-index: 89;
   min-width: 190px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -585,6 +643,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.account-dropdown::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .account-meta {

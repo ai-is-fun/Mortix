@@ -45,6 +45,7 @@ const styleObj = computed(() => ({
       :src="src"
       :alt="name"
       class="app-icon-img"
+      draggable="false"
       @error="failed = true"
     />
     <span v-else class="app-icon-fallback">{{ initial }}</span>

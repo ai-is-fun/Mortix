@@ -11,6 +11,10 @@ import UsersPanel from './components/UsersPanel.vue'
 
 type AdminSection = 'overview' | 'users' | 'apps' | 'sync' | 'settings'
 
+const props = defineProps<{
+  embedded?: boolean
+}>()
+
 const emit = defineEmits<{
   (e: 'require-login'): void
   (e: 'logout'): void
@@ -95,8 +99,8 @@ onMounted(() => {
   </div>
 
   <section v-else class="admin-view">
-    <div class="admin-head">
-      <div>
+    <div class="admin-head" :class="{ 'is-embedded': props.embedded }">
+      <div v-if="!props.embedded">
         <h1 class="page-title">管理中心</h1>
         <p class="page-subtitle">账号管理、应用分发、权限授权与系统设置。</p>
       </div>
@@ -267,6 +271,11 @@ onMounted(() => {
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
+}
+
+.admin-head.is-embedded {
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .page-title {

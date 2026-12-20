@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
@@ -10,6 +10,7 @@ const emptyLogoSrc = withBase('favicon.svg')
 
 const props = defineProps<{
   apps: InstalledAppRecord[]
+  editing?: boolean
   checkingAppId: string | null
   updateVersions?: Record<string, string>
   autoUpdateApps?: Record<string, boolean>
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'reorder', orderIds: string[]): void
   (e: 'openDiscover'): void
+  (e: 'doneEdit'): void
 }>()
 
 const query = ref('')
@@ -100,14 +102,20 @@ const menuAutoUpdateDisabled = computed(
 )
 
 function canDragNow(): boolean {
-  return !query.value.trim() && props.apps.length > 1 && !contextMenu.value
+  return (props.editing || !query.value.trim()) && props.apps.length > 1 && !contextMenu.value
 }
 
 let suppressClickUntil = 0
 
-function handleTileClick(app: InstalledAppRecord) {
+function activateTile(app: InstalledAppRecord) {
+  if (props.editing) return
   if (Date.now() < suppressClickUntil) return
   emit('open', app)
+}
+
+function handleTileContextMenu(app: InstalledAppRecord, event: MouseEvent) {
+  if (props.editing) return
+  openContextMenu(app, event.clientX, event.clientY)
 }
 
 function openContextMenu(app: InstalledAppRecord, x: number, y: number) {
@@ -180,6 +188,20 @@ let dragStartOrder: string[] | null = null
 const DRAG_THRESHOLD_PX = 6
 const LONG_PRESS_MS = 480
 
+watch(
+  () => props.editing,
+  (editing) => {
+    if (editing) {
+      query.value = ''
+    }
+    closeContextMenu()
+    cancelPointerSession()
+    draggingId.value = null
+    dragOrderIds.value = null
+    dragStartOrder = null
+  },
+)
+
 function detachPointerListeners() {
   if (typeof window === 'undefined') return
   window.removeEventListener('pointermove', handleGlobalPointerMove)
@@ -201,6 +223,7 @@ function beginDrag(session: PointerSession) {
   draggingId.value = session.appId
   dragStartOrder = props.apps.map((app) => app.id)
   dragOrderIds.value = [...dragStartOrder]
+  startLongPressDragCapture(session)
 }
 
 function startLongPressDragCapture(session: PointerSession) {
@@ -233,12 +256,19 @@ function handleTilePointerDown(app: InstalledAppRecord, event: PointerEvent) {
     targetEl: (event.currentTarget as HTMLElement | null) ?? null,
   }
   if (isTouch) {
-    session.longPressTimer = setTimeout(() => {
-      session.longPressTimer = null
-      if (pointerSession !== session) return
+    if (props.editing) {
       session.longPressArmed = true
       startLongPressDragCapture(session)
-    }, LONG_PRESS_MS)
+    } else {
+      session.longPressTimer = setTimeout(() => {
+        session.longPressTimer = null
+        if (pointerSession !== session) return
+        session.longPressArmed = true
+        startLongPressDragCapture(session)
+      }, LONG_PRESS_MS)
+    }
+  } else {
+    startLongPressDragCapture(session)
   }
   pointerSession = session
   window.addEventListener('pointermove', handleGlobalPointerMove)
@@ -312,7 +342,7 @@ function handleGlobalPointerUp(event: PointerEvent) {
     }
     return
   }
-  if (session.isTouch && wasLongPress) {
+  if (session.isTouch && wasLongPress && !props.editing) {
     suppressClickUntil = Date.now() + 500
     const app = props.apps.find((item) => item.id === appId)
     if (app) openContextMenu(app, event.clientX, event.clientY)
@@ -327,8 +357,13 @@ function handleGlobalPointerCancel() {
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
+  if (event.key !== 'Escape') return
+  if (contextMenu.value) {
     closeContextMenu()
+    return
+  }
+  if (props.editing) {
+    emit('doneEdit')
   }
 }
 
@@ -352,14 +387,19 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="launcher-section">
-    <div class="launcher-header">
-      <div class="launcher-heading">
-        <h1 class="page-title">启动台</h1>
-        <p class="page-subtitle">
-          点击图标打开应用；拖拽可自由调整顺序，右键或长按图标可操作应用，右上角按钮可刷新更新列表。
-        </p>
-      </div>
-      <div class="launcher-tools">
+    <div class="launcher-controls">
+      <template v-if="editing">
+        <span class="launcher-edit-hint">拖动图标调整顺序</span>
+        <button
+          id="btn-done-edit-launcher"
+          type="button"
+          class="btn btn-sm btn-primary"
+          @click="emit('doneEdit')"
+        >
+          完成
+        </button>
+      </template>
+      <template v-else>
         <input
           v-if="apps.length >= 2"
           id="input-search-installed"
@@ -388,7 +428,7 @@ onBeforeUnmount(() => {
           </svg>
           添加应用
         </button>
-      </div>
+      </template>
     </div>
 
     <div v-if="apps.length === 0" class="surface-card empty-state">
@@ -396,12 +436,8 @@ onBeforeUnmount(() => {
         <img :src="emptyLogoSrc" alt="" width="44" height="44" />
       </div>
       <h2 class="empty-title">还没有安装任何应用</h2>
-      <p class="empty-desc">
-        点击「添加应用」，可以浏览 Mortix 应用中心、添加第三方应用商店，或通过远程 URL / 本地
-        .zip 安装离线应用，也可以直接添加现成网址作为在线 iframe 子应用。
-      </p>
       <button id="btn-empty-open-discover" type="button" class="btn btn-primary" @click="emit('openDiscover')">
-        发现应用
+        添加应用
       </button>
     </div>
 
@@ -411,13 +447,18 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div class="launcher-grid" :class="{ 'is-dragging': draggingId }">
+      <div
+        class="launcher-grid"
+        :class="{ 'is-dragging': draggingId, 'is-editing': editing }"
+      >
         <div
           v-for="app in displayApps"
           :key="app.id"
           class="launcher-tile"
+          draggable="false"
           :class="{
             dragging: draggingId === app.id,
+            'is-editing': editing,
             'update-available': Boolean(updateVersions?.[app.id]),
             'menu-open': contextMenu?.appId === app.id,
           }"
@@ -425,11 +466,12 @@ onBeforeUnmount(() => {
           :data-launcher-app-id="app.id"
           role="button"
           tabindex="0"
-          :aria-label="`打开 ${app.manifest.name}`"
-          @click="handleTileClick(app)"
-          @keydown.enter.prevent="emit('open', app)"
-          @keydown.space.prevent="emit('open', app)"
-          @contextmenu.prevent.stop="openContextMenu(app, $event.clientX, $event.clientY)"
+          :aria-label="editing ? `${app.manifest.name}，拖动可调整顺序` : `打开 ${app.manifest.name}`"
+          @click="activateTile(app)"
+          @keydown.enter.prevent="activateTile(app)"
+          @keydown.space.prevent="activateTile(app)"
+          @contextmenu.prevent.stop="handleTileContextMenu(app, $event)"
+          @dragstart.prevent
           @pointerdown="handleTilePointerDown(app, $event)"
         >
           <div class="tile-icon-wrap">
@@ -466,7 +508,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <p v-if="apps.length > 1 && query.trim()" class="launcher-hint">
+      <p v-if="apps.length > 1 && query.trim() && !editing" class="launcher-hint">
         清除搜索后可拖拽调整图标顺序
       </p>
     </template>
@@ -577,36 +619,23 @@ onBeforeUnmount(() => {
 .launcher-section {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
-.launcher-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-.page-subtitle {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.launcher-tools {
+.launcher-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+  min-height: 36px;
   max-width: 100%;
+}
+
+.launcher-edit-hint {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .search-input {
@@ -644,6 +673,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-user-drag: none;
   -webkit-touch-callout: none;
   touch-action: pan-y;
   outline: none;
@@ -674,6 +704,39 @@ onBeforeUnmount(() => {
 
 .launcher-grid.is-dragging .launcher-tile {
   cursor: grabbing;
+}
+
+.launcher-tile img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.launcher-grid.is-editing .launcher-tile {
+  cursor: grab;
+  touch-action: none;
+  animation: launcher-jiggle 0.28s ease-in-out infinite alternate;
+}
+
+.launcher-grid.is-editing .launcher-tile:nth-child(even) {
+  animation-direction: alternate-reverse;
+}
+
+.launcher-grid.is-editing .launcher-tile.dragging {
+  animation: none;
+  cursor: grabbing;
+}
+
+.launcher-grid.is-editing .tile-menu-btn {
+  display: none;
+}
+
+@keyframes launcher-jiggle {
+  from {
+    transform: rotate(-1.2deg);
+  }
+  to {
+    transform: rotate(1.2deg);
+  }
 }
 
 .tile-icon-wrap {
@@ -913,7 +976,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
-  .launcher-tools {
+  .launcher-controls {
     width: 100%;
   }
 

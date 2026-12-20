@@ -79,6 +79,7 @@ const launcherOrder = ref<string[]>([])
 let launcherOrderSeq = 0
 const showDiscoverModal = ref(false)
 const showAdminModal = ref(false)
+const editingLauncher = ref(false)
 
 const installGuideApp = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
@@ -324,7 +325,23 @@ async function handleLauncherReorder(orderIds: string[]) {
 }
 
 function openDiscoverModal() {
+  editingLauncher.value = false
   showDiscoverModal.value = true
+}
+
+function handleToggleEditLauncher() {
+  if (editingLauncher.value) {
+    editingLauncher.value = false
+    return
+  }
+  if (route.value !== 'apps') {
+    navigateTo('apps/')
+  }
+  editingLauncher.value = true
+}
+
+function handleDoneEditingLauncher() {
+  editingLauncher.value = false
 }
 
 function handleOpenFromDiscover(app: InstalledAppRecord) {
@@ -616,6 +633,7 @@ async function handleAuthenticated(user: MortixAccount) {
 async function handleLogout() {
   await logoutAccount()
   showAdminModal.value = false
+  editingLauncher.value = false
   pushToast('已退出登录，本地离线使用不受影响', 'info')
 }
 
@@ -649,6 +667,7 @@ watch(route, (current) => {
     consumeDiscoverQuery()
   } else {
     showDiscoverModal.value = false
+    editingLauncher.value = false
   }
 })
 
@@ -765,10 +784,12 @@ onBeforeUnmount(() => {
       :auth-loading="!authInitialized"
       :checking-updates="autoCheckingUpdates"
       :update-count="updateCount"
+      :editing-launcher="editingLauncher"
       @home="handleHome"
       @open-admin="showAdminModal = true"
       @change-theme="handleChangeTheme"
       @check-updates="handleManualCheckUpdates"
+      @toggle-edit-launcher="handleToggleEditLauncher"
       @login="showAuthModal = true"
       @logout="handleLogout"
     />
@@ -799,6 +820,7 @@ onBeforeUnmount(() => {
       <AppLauncher
         v-else
         :apps="orderedApps"
+        :editing="editingLauncher"
         :checking-app-id="checkingAppId"
         :update-versions="updateVersions"
         :auto-update-apps="autoUpdateApps"
@@ -810,6 +832,7 @@ onBeforeUnmount(() => {
         @uninstall="uninstallTarget = $event"
         @reorder="handleLauncherReorder"
         @open-discover="openDiscoverModal"
+        @done-edit="handleDoneEditingLauncher"
       />
     </main>
   </div>

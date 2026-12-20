@@ -637,28 +637,40 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="discover-modal-overlay" @click.self="emit('close')">
+    <div class="mortix-modal-overlay" @click.self="emit('close')">
       <div
-        class="discover-modal surface-card"
+        class="mortix-modal-panel discover-modal"
         role="dialog"
         aria-modal="true"
         aria-label="发现应用"
       >
-        <div class="discover-head">
-          <div>
-            <h2 class="discover-title">发现应用</h2>
-            <p class="discover-sub">
+        <div class="mortix-modal-topbar">
+          <div class="mortix-modal-heading">
+            <h2 class="mortix-modal-title">发现应用</h2>
+            <p class="mortix-modal-sub">
               浏览 Mortix 应用中心与第三方应用商店，或手动从 URL / ZIP / 网址添加应用；安装后的资源会完整缓存到本地。
             </p>
           </div>
           <button
             id="btn-close-discover"
             type="button"
-            class="btn btn-sm btn-ghost"
+            class="mortix-modal-close"
             aria-label="关闭"
             @click="emit('close')"
           >
-            ✕
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+            关闭
           </button>
         </div>
 
@@ -698,7 +710,7 @@ onBeforeUnmount(() => {
           </button>
         </nav>
 
-        <div class="discover-body">
+        <div class="mortix-modal-body discover-body">
           <!-- Cloud Management Center App Catalog -->
           <div v-show="activeStoreTab === 'cloud'" class="panel-card" id="cloud-app-catalog">
       <div class="panel-head">
@@ -1037,12 +1049,24 @@ onBeforeUnmount(() => {
             <button
               id="btn-close-manual-install"
               type="button"
-              class="btn btn-sm btn-ghost"
+              class="mortix-modal-close"
               :disabled="previewLoading || Boolean(installingKey)"
               aria-label="关闭"
               @click="closeManualInstall"
             >
-              ✕
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+              关闭
             </button>
           </div>
 
@@ -1199,12 +1223,24 @@ onBeforeUnmount(() => {
             <button
               id="btn-close-web-app"
               type="button"
-              class="btn btn-sm btn-ghost"
+              class="mortix-modal-close"
               :disabled="addingWebApp"
               aria-label="关闭"
               @click="closeWebAppModal"
             >
-              ✕
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+              关闭
             </button>
           </div>
 
@@ -1308,64 +1344,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.discover-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 75;
-  padding: calc(14px + env(safe-area-inset-top, 0px))
-    max(14px, env(safe-area-inset-right, 0px))
-    calc(14px + env(safe-area-inset-bottom, 0px))
-    max(14px, env(safe-area-inset-left, 0px));
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(3px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .discover-modal {
   width: min(980px, 100%);
-  height: min(86dvh, 900px);
-  max-height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  background: var(--bg-surface);
-}
-
-.discover-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 20px 14px;
-  flex-shrink: 0;
-}
-
-.discover-head > div {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.discover-head > button {
-  flex-shrink: 0;
-}
-
-.discover-title {
-  margin: 0 0 4px;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.discover-sub {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 
 .discover-tabs {
@@ -1373,8 +1353,17 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 0 20px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
   flex-shrink: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.discover-tabs::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .discover-tab {
@@ -1411,10 +1400,6 @@ onBeforeUnmount(() => {
 }
 
 .discover-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   padding: 18px 20px 22px;
 }
 
@@ -1468,18 +1453,21 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 85;
+  padding: calc(14px + env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
   background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
 }
 
 .manual-modal {
   position: relative;
   width: min(640px, 100%);
-  max-height: calc(100vh - 36px);
+  max-height: 100%;
   overflow: auto;
   padding: 20px;
   display: flex;
@@ -1487,6 +1475,7 @@ onBeforeUnmount(() => {
   gap: 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
 }
 

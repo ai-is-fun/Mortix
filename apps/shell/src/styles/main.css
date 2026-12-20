@@ -203,6 +203,150 @@ button {
   padding: 22px;
 }
 
+.mortix-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  padding: calc(14px + env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mortix-modal-panel {
+  width: 100%;
+  height: min(88dvh, 920px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.mortix-modal-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.mortix-modal-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mortix-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.mortix-modal-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.mortix-modal-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.mortix-modal-close:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.mortix-modal-close:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mortix-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 弹窗主内容区隐藏滚动条，内部可滚动区域统一使用细圆角滚动条 */
+.mortix-modal-body,
+.manual-modal,
+.modal-card {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mortix-modal-body::-webkit-scrollbar,
+.manual-modal::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mortix-modal-body *,
+.manual-modal *,
+.modal-card * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent;
+}
+
+.mortix-modal-body *::-webkit-scrollbar,
+.manual-modal *::-webkit-scrollbar,
+.modal-card *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.mortix-modal-body *::-webkit-scrollbar-track,
+.manual-modal *::-webkit-scrollbar-track,
+.modal-card *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mortix-modal-body *::-webkit-scrollbar-thumb,
+.manual-modal *::-webkit-scrollbar-thumb,
+.modal-card *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  border-radius: 999px;
+}
+
+.mortix-modal-body *::-webkit-scrollbar-thumb:hover,
+.manual-modal *::-webkit-scrollbar-thumb:hover,
+.modal-card *::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
 @media (max-width: 640px) {
   .shell-main {
     padding: 16px max(14px, env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
@@ -214,5 +358,13 @@ button {
 
   .modal-panel {
     padding: 18px;
+  }
+
+  .mortix-modal-topbar {
+    padding: 12px 12px 12px 16px;
+  }
+
+  .mortix-modal-sub {
+    display: none;
   }
 }
