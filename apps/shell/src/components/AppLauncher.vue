@@ -769,9 +769,9 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 65;
-  background: color-mix(in srgb, var(--bg-canvas) 32%, transparent);
-  backdrop-filter: blur(14px) saturate(125%);
-  -webkit-backdrop-filter: blur(14px) saturate(125%);
+  background: color-mix(in srgb, var(--bg-canvas) 24%, transparent);
+  backdrop-filter: blur(6px) saturate(115%);
+  -webkit-backdrop-filter: blur(6px) saturate(115%);
   animation: launcher-backdrop-in 180ms ease;
 }
 

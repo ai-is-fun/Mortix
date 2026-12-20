@@ -610,7 +610,19 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 88;
-  background: transparent;
+  background: color-mix(in srgb, var(--bg-canvas) 24%, transparent);
+  backdrop-filter: blur(6px) saturate(115%);
+  -webkit-backdrop-filter: blur(6px) saturate(115%);
+  animation: account-backdrop-in 180ms ease;
+}
+
+@keyframes account-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .account-dropdown {
