@@ -71,6 +71,7 @@
 | 主题 | `mortix.theme.{get,onChange}` | 跟随宿主或系统主题 |
 | 通知 | `mortix.notify(message, variant)` | 宿主统一 Toast / 独立态浮动提示 |
 | 应用信息 | `mortix.getInfo()` | 返回 id、name、version、mode |
+| 宿主菜单（可选收口） | `mortix.hostMenu.{register,open}` | 子应用在自身 header 声明并唤起壳子菜单；宿主探测到后隐藏自身 header |
 | 应用更新（可选收口） | `mortix.update.{check,apply}` | 由宿主/运行时统一处理子应用更新 |
 
 约束：

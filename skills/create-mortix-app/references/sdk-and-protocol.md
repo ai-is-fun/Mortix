@@ -125,6 +125,23 @@ const info = await mortix.getInfo()
 // { id: 'my-tool', name: '我的工具', version: '0.1.0', mode: 'embedded' | 'standalone' }
 ```
 
+### 宿主菜单（壳子 header 合并，`mortix.hostMenu`）
+
+壳子全屏容器内原本自带一条 header（返回 Mortix、应用切换、重载、安装到桌面 / 新窗口、卸载）。如果子应用自己的 header 已经能承载这些入口，可以在子应用 header 中放一个触发按钮，并向壳子声明能力；壳子探测到后会自动隐藏自身 header，把菜单改为从子应用按钮触发：
+
+```ts
+// 应用启动时声明：本应用 header 已提供 Mortix 宿主菜单触发按钮
+const registration = await mortix.hostMenu.register()
+// { supported: true, shellHeaderHidden: true }；standalone 或旧宿主返回 false
+
+// 触发按钮点击时调用，可选传入按钮的 getBoundingClientRect() 让菜单位置贴靠按钮
+mortix.hostMenu.open(buttonEl.getBoundingClientRect())
+```
+
+- 常见做法：模块初始化时先用 `mortix.mode === 'embedded'` 控制按钮初始显隐，挂载后再以 `registration.supported` 为准；独立窗口（`/p/<appId>/`、PWA、本地 dev）下按钮应隐藏。
+- 壳子菜单会展示当前壳子 header 的全部功能，子应用不需要自己实现返回、重载、卸载或切换应用逻辑。
+- 未调用 `register()` 的子应用（以及跨域在线网址应用）保持原有壳子 header，互不影响。
+
 ---
 
 ## 3. 底层协议规范（无打包器 / 原生 JS 场景）
@@ -156,6 +173,7 @@ const info = await mortix.getInfo()
 - `notify`：`{ message: string, variant?: 'info' | 'success' | 'warning' | 'error' }`
 - `theme.get`：无参数 → 返回 `'light' | 'dark'`
 - `app.getInfo`：无参数 → 返回 `{ id, name, version, mode: 'embedded' }`
+- `host.menu.register`：无参数 → 返回 `{ supported: boolean, shellHeaderHidden: boolean }`；宿主收到后隐藏自身 header
 
 4. 响应结构（宿主 → 子应用）：
 
@@ -177,6 +195,19 @@ const info = await mortix.getInfo()
   "type": "event",
   "event": "theme-change",
   "payload": { "theme": "dark" }
+}
+```
+
+6. 唤起宿主菜单事件（子应用 → 宿主，一般由 `mortix.hostMenu.open()` 发出）：
+
+```json
+{
+  "channel": "mortix:rpc:v1",
+  "type": "event",
+  "event": "host-menu-open",
+  "payload": {
+    "anchor": { "top": 12, "right": 360, "bottom": 46, "left": 326, "width": 34, "height": 34 }
+  }
 }
 ```
 

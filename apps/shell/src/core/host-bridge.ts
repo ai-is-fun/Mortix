@@ -6,6 +6,8 @@ import {
   idbSet,
   MORTIX_RPC_CHANNEL,
   type InstalledAppRecord,
+  type MortixHostMenuAnchor,
+  type MortixHostMenuRegistration,
   type MortixSyncPullOptions,
   type MortixSyncWriteOptions,
   type ResolvedTheme,
@@ -19,12 +21,40 @@ import { getAppSyncEngine } from './sync.js'
 export interface HostBridgeOptions {
   onToast: (message: string, variant?: ToastVariant) => void
   getTheme: () => ResolvedTheme
+  onHostMenuRegister?: (app: InstalledAppRecord) => void
+  onHostMenuOpen?: (anchor?: MortixHostMenuAnchor) => void
 }
 
 export interface HostBridge {
   attach(iframe: HTMLIFrameElement | null, app: InstalledAppRecord | null): void
   notifyThemeChange(theme: ResolvedTheme): void
   destroy(): void
+}
+
+export function sanitizeHostMenuAnchor(input: unknown): MortixHostMenuAnchor | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const raw = input as Record<string, unknown>
+  const { top, right, bottom, left } = raw
+  if (
+    typeof top !== 'number' ||
+    !Number.isFinite(top) ||
+    typeof right !== 'number' ||
+    !Number.isFinite(right) ||
+    typeof bottom !== 'number' ||
+    !Number.isFinite(bottom) ||
+    typeof left !== 'number' ||
+    !Number.isFinite(left)
+  ) {
+    return undefined
+  }
+  const anchor: MortixHostMenuAnchor = { top, right, bottom, left }
+  if (typeof raw.width === 'number' && Number.isFinite(raw.width)) {
+    anchor.width = raw.width
+  }
+  if (typeof raw.height === 'number' && Number.isFinite(raw.height)) {
+    anchor.height = raw.height
+  }
+  return anchor
 }
 
 export function createHostBridge(options: HostBridgeOptions): HostBridge {
@@ -104,6 +134,14 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           mode: 'embedded' as const,
         }
       }
+      case 'host.menu.register': {
+        options.onHostMenuRegister?.(app)
+        const registration: MortixHostMenuRegistration = {
+          supported: true,
+          shellHeaderHidden: true,
+        }
+        return registration
+      }
       case 'sync.status': {
         return getAppSyncEngine(app.id).status()
       }
@@ -165,9 +203,17 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     if (!currentIframe?.contentWindow || event.source !== currentIframe.contentWindow) return
     if (!currentApp) return
 
-    const data = event.data as RpcRequest | undefined
+    const data = event.data as RpcRequest | RpcEvent | undefined
     if (!data || typeof data !== 'object') return
-    if (data.channel !== MORTIX_RPC_CHANNEL || data.type !== 'request') return
+    if (data.channel !== MORTIX_RPC_CHANNEL) return
+
+    if (data.type === 'event') {
+      if (data.event === 'host-menu-open') {
+        options.onHostMenuOpen?.(sanitizeHostMenuAnchor(data.payload?.anchor))
+      }
+      return
+    }
+    if (data.type !== 'request') return
     if (typeof data.requestId !== 'string') return
 
     const sourceWindow = event.source as WindowProxy

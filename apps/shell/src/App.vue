@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { InstalledAppRecord, MortixAccount, MortixAppManifest, ThemeMode } from '@mortix/sdk'
+import type {
+  InstalledAppRecord,
+  MortixAccount,
+  MortixAppManifest,
+  MortixHostMenuAnchor,
+  ThemeMode,
+} from '@mortix/sdk'
 import {
   authInitialized,
   currentUser,
@@ -70,6 +76,9 @@ const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
+const activeAppHostMenu = ref(false)
+const hostMenuRequest = ref<{ id: number; anchor?: MortixHostMenuAnchor } | null>(null)
+let hostMenuRequestSeq = 0
 const availableUpdates = ref<Record<string, AppUpdateCheckResult>>({})
 const autoCheckingUpdates = ref(false)
 const autoUpdateApps = ref<Record<string, boolean>>({})
@@ -99,7 +108,20 @@ const mainClass = computed(() => ({
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
   getTheme: () => resolvedTheme.value,
+  onHostMenuRegister: () => {
+    activeAppHostMenu.value = true
+  },
+  onHostMenuOpen: (anchor) => {
+    if (!activeAppHostMenu.value) return
+    hostMenuRequestSeq += 1
+    hostMenuRequest.value = { id: hostMenuRequestSeq, anchor }
+  },
 })
+
+function resetHostMenuState() {
+  activeAppHostMenu.value = false
+  hostMenuRequest.value = null
+}
 
 async function reloadApps() {
   installedApps.value = await listInstalledApps()
@@ -144,6 +166,7 @@ async function openApp(
     }
   }
   const historyMode = options?.history ?? (activeApp.value ? 'replace' : 'push')
+  resetHostMenuState()
   activeApp.value = app
   syncUrlWithApp(app.id, historyMode)
   void maybeAutoUpdateOpenedApp(app)
@@ -151,6 +174,7 @@ async function openApp(
 
 function closeActiveApp() {
   hostBridge.attach(null, null)
+  resetHostMenuState()
   activeApp.value = null
   syncUrlWithApp(null)
 }
@@ -162,6 +186,7 @@ function handlePopState() {
   if (!requestedAppId) {
     if (activeApp.value) {
       hostBridge.attach(null, null)
+      resetHostMenuState()
       activeApp.value = null
     }
     return
@@ -170,17 +195,20 @@ function handlePopState() {
   const found = installedApps.value.find((a) => a.id === requestedAppId)
   if (found) {
     hostBridge.attach(null, null)
+    resetHostMenuState()
     activeApp.value = found
   } else {
     syncUrlWithApp(null, 'replace')
     if (activeApp.value) {
       hostBridge.attach(null, null)
+      resetHostMenuState()
       activeApp.value = null
     }
   }
 }
 
 function handleIframeReady(iframe: HTMLIFrameElement | null) {
+  resetHostMenuState()
   if (!activeApp.value || isIframeApp(activeApp.value)) {
     hostBridge.attach(null, null)
     return
@@ -579,6 +607,8 @@ onBeforeUnmount(() => {
     :key="`${activeApp.id}:${activeApp.manifest.version}`"
     :app="activeApp"
     :all-apps="installedApps"
+    :shell-header-hidden="activeAppHostMenu"
+    :host-menu-request="hostMenuRequest"
     @back="closeActiveApp"
     @switch-app="openApp"
     @install-desktop="installGuideApp = $event"

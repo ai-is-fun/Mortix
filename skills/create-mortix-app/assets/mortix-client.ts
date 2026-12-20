@@ -35,10 +35,30 @@ export interface MortixAppStorage {
   clear(): Promise<void>
 }
 
+export interface MortixHostMenuAnchor {
+  top: number
+  right: number
+  bottom: number
+  left: number
+  width?: number
+  height?: number
+}
+
+export interface MortixHostMenuRegistration {
+  supported: boolean
+  shellHeaderHidden: boolean
+}
+
+export interface MortixHostMenu {
+  register(): Promise<MortixHostMenuRegistration>
+  open(anchor?: MortixHostMenuAnchor): void
+}
+
 export interface MortixAppClient {
   readonly appId: string
   readonly mode: 'embedded' | 'standalone'
   readonly storage: MortixAppStorage
+  readonly hostMenu: MortixHostMenu
   notify(message: string, variant?: ToastVariant): Promise<void>
   getInfo(): Promise<MortixAppInfo>
   theme: {
@@ -56,6 +76,7 @@ type RpcMethod =
   | 'notify'
   | 'theme.get'
   | 'app.getInfo'
+  | 'host.menu.register'
 
 interface RpcRequest {
   channel: string
@@ -74,13 +95,48 @@ interface RpcResponse {
   error?: string
 }
 
-interface RpcEvent {
-  channel: string
-  type: 'event'
-  event: 'theme-change'
-  payload: {
-    theme: ResolvedTheme
+type RpcEvent =
+  | {
+      channel: string
+      type: 'event'
+      event: 'theme-change'
+      payload: {
+        theme: ResolvedTheme
+      }
+    }
+  | {
+      channel: string
+      type: 'event'
+      event: 'host-menu-open'
+      payload: {
+        anchor?: MortixHostMenuAnchor
+      }
+    }
+
+function sanitizeHostMenuAnchor(input: unknown): MortixHostMenuAnchor | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const raw = input as Record<string, unknown>
+  const { top, right, bottom, left } = raw
+  if (
+    typeof top !== 'number' ||
+    !Number.isFinite(top) ||
+    typeof right !== 'number' ||
+    !Number.isFinite(right) ||
+    typeof bottom !== 'number' ||
+    !Number.isFinite(bottom) ||
+    typeof left !== 'number' ||
+    !Number.isFinite(left)
+  ) {
+    return undefined
   }
+  const anchor: MortixHostMenuAnchor = { top, right, bottom, left }
+  if (typeof raw.width === 'number' && Number.isFinite(raw.width)) {
+    anchor.width = raw.width
+  }
+  if (typeof raw.height === 'number' && Number.isFinite(raw.height)) {
+    anchor.height = raw.height
+  }
+  return anchor
 }
 
 interface InstalledAppRecordMeta {
@@ -414,7 +470,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
           entry.reject(new Error(data.error || 'Mortix Host RPC 调用失败'))
         }
       } else if (data.type === 'event' && data.event === 'theme-change') {
-        const nextTheme = data.payload?.theme
+        const nextTheme = data.payload.theme
         if (nextTheme === 'light' || nextTheme === 'dark') {
           for (const cb of themeListeners) {
             try {
@@ -464,6 +520,29 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
         keys: () => callHost<string[]>('storage.keys'),
         clear: () => callHost<void>('storage.clear'),
       },
+      hostMenu: {
+        register: async (): Promise<MortixHostMenuRegistration> => {
+          try {
+            const result = await callHost<MortixHostMenuRegistration>('host.menu.register')
+            return {
+              supported: Boolean(result?.supported),
+              shellHeaderHidden: Boolean(result?.shellHeaderHidden),
+            }
+          } catch {
+            return { supported: false, shellHeaderHidden: false }
+          }
+        },
+        open: (anchor?: MortixHostMenuAnchor) => {
+          const safeAnchor = sanitizeHostMenuAnchor(anchor)
+          const ev: RpcEvent = {
+            channel: MORTIX_RPC_CHANNEL,
+            type: 'event',
+            event: 'host-menu-open',
+            payload: safeAnchor ? { anchor: safeAnchor } : {},
+          }
+          window.parent.postMessage(ev, targetOrigin)
+        },
+      },
       notify: (message: string, variant: ToastVariant = 'info') =>
         callHost<void>('notify', { message, variant }),
       getInfo: () => callHost<MortixAppInfo>('app.getInfo'),
@@ -502,6 +581,10 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
       remove: (key: string) => idbRemove(appId, key),
       keys: () => idbKeys(appId),
       clear: () => idbClearApp(appId),
+    },
+    hostMenu: {
+      register: async () => ({ supported: false, shellHeaderHidden: false }),
+      open: () => {},
     },
     notify: async (message: string, variant: ToastVariant = 'info') => {
       showStandaloneToast(message, variant)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { InstalledAppRecord } from '@mortix/sdk'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { InstalledAppRecord, MortixHostMenuAnchor } from '@mortix/sdk'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { getAppRouteBase } from '../core/base-url.js'
 import { getAppIconSrc } from '../core/iframe-apps.js'
@@ -9,6 +9,8 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   allApps: InstalledAppRecord[]
+  shellHeaderHidden?: boolean
+  hostMenuRequest?: { id: number; anchor?: MortixHostMenuAnchor } | null
 }>()
 
 const emit = defineEmits<{
@@ -22,6 +24,9 @@ const emit = defineEmits<{
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 const reloadNonce = ref(0)
 const menuOpen = ref(false)
+const hostMenuOpen = ref(false)
+const hostMenuAnchor = ref<MortixHostMenuAnchor | null>(null)
+const hostMenuRef = ref<HTMLElement | null>(null)
 
 const iframeApp = computed(() => isIframeApp(props.app))
 const iframeUrl = computed(() => getIframeAppUrl(props.app))
@@ -35,12 +40,76 @@ const appSrc = computed(() => {
 const frameKey = computed(() => `${props.app.id}:${reloadNonce.value}`)
 const iconSrc = computed(() => getAppIconSrc(props.app))
 
+const hostMenuStyle = computed<Record<string, string>>(() => {
+  const anchor = hostMenuAnchor.value
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0
+  const margin = 8
+  if (!anchor || viewportWidth <= 0 || viewportHeight <= 0) {
+    return {
+      top: 'calc(10px + env(safe-area-inset-top, 0px))',
+      right: 'max(10px, env(safe-area-inset-right, 0px))',
+    }
+  }
+
+  const clamp = (value: number, min: number, max: number) =>
+    Math.min(Math.max(value, min), Math.max(min, max))
+  const menuWidth = Math.min(260, Math.max(200, viewportWidth - margin * 2))
+  const style: Record<string, string> = { width: `${menuWidth}px` }
+
+  const spaceBelow = viewportHeight - anchor.bottom - margin
+  const spaceAbove = anchor.top - margin
+  const openAbove = spaceBelow < 280 && spaceAbove > spaceBelow
+  if (openAbove) {
+    style.bottom = `${clamp(viewportHeight - anchor.top + 6, margin, viewportHeight - margin)}px`
+    style.maxHeight = `${Math.max(160, Math.min(380, spaceAbove))}px`
+  } else {
+    style.top = `${clamp(anchor.bottom + 6, margin, viewportHeight - margin)}px`
+    style.maxHeight = `${Math.max(160, Math.min(380, spaceBelow))}px`
+  }
+
+  const anchorCenter = anchor.left + (anchor.width ?? 0) / 2
+  if (anchorCenter <= viewportWidth / 2) {
+    style.left = `${clamp(anchor.left, margin, viewportWidth - menuWidth - margin)}px`
+  } else {
+    style.right = `${clamp(viewportWidth - anchor.right, margin, viewportWidth - menuWidth - margin)}px`
+  }
+  return style
+})
+
 watch(
   () => props.app.id,
   () => {
     menuOpen.value = false
+    hostMenuOpen.value = false
+    hostMenuAnchor.value = null
   },
 )
+
+watch(
+  () => props.hostMenuRequest?.id,
+  () => {
+    const request = props.hostMenuRequest
+    if (!request) return
+    hostMenuAnchor.value = request.anchor ?? null
+    hostMenuOpen.value = true
+    menuOpen.value = false
+  },
+)
+
+watch(
+  () => props.shellHeaderHidden,
+  (hidden) => {
+    if (!hidden) hostMenuOpen.value = false
+  },
+)
+
+watch(hostMenuOpen, (open) => {
+  if (!open) return
+  void nextTick(() => {
+    hostMenuRef.value?.focus()
+  })
+})
 
 watch(
   [iframeEl, () => props.app.id],
@@ -51,7 +120,11 @@ watch(
 )
 
 function handleKeydown(ev: KeyboardEvent) {
-  if (ev.key === 'Escape' && menuOpen.value) {
+  if (ev.key !== 'Escape') return
+  if (hostMenuOpen.value) {
+    hostMenuOpen.value = false
+  }
+  if (menuOpen.value) {
     menuOpen.value = false
   }
 }
@@ -87,11 +160,44 @@ function handleUninstallFromMenu() {
   menuOpen.value = false
   emit('uninstall', props.app)
 }
+
+function closeHostMenu() {
+  hostMenuOpen.value = false
+}
+
+function handleHostMenuBack() {
+  hostMenuOpen.value = false
+  emit('back')
+}
+
+function handleHostMenuSwitcherChange(ev: Event) {
+  const targetId = (ev.target as HTMLSelectElement).value
+  const found = props.allApps.find((a) => a.id === targetId)
+  hostMenuOpen.value = false
+  if (found && found.id !== props.app.id) {
+    emit('switchApp', found)
+  }
+}
+
+function reloadFrameFromHostMenu() {
+  hostMenuOpen.value = false
+  reloadFrame()
+}
+
+function handleInstallFromHostMenu() {
+  hostMenuOpen.value = false
+  emit('installDesktop', props.app)
+}
+
+function handleUninstallFromHostMenu() {
+  hostMenuOpen.value = false
+  emit('uninstall', props.app)
+}
 </script>
 
 <template>
   <div class="viewport-shell">
-    <header class="viewport-bar">
+    <header v-if="!shellHeaderHidden" class="viewport-bar">
       <div class="bar-inner">
         <div class="bar-left">
           <button
@@ -258,6 +364,102 @@ function handleUninstallFromMenu() {
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
       />
     </div>
+
+    <Teleport to="body">
+      <div v-if="hostMenuOpen" class="host-menu-backdrop" @click="closeHostMenu" />
+      <div
+        v-if="hostMenuOpen"
+        ref="hostMenuRef"
+        class="host-menu"
+        :style="hostMenuStyle"
+        role="menu"
+        aria-label="Mortix 应用菜单"
+        tabindex="-1"
+      >
+        <div class="host-menu-head">
+          <AppIcon
+            :src="iconSrc"
+            :name="app.manifest.name"
+            :theme-color="app.manifest.themeColor"
+            :size="28"
+          />
+          <div class="host-menu-title">
+            <span class="host-menu-app-name">{{ app.manifest.name }}</span>
+            <span class="host-menu-app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
+          </div>
+        </div>
+
+        <div v-if="allApps.length > 1" class="host-menu-switcher">
+          <label class="host-menu-field-label" for="host-menu-app-switcher">切换应用</label>
+          <select
+            id="host-menu-app-switcher"
+            class="host-menu-select"
+            :value="app.id"
+            aria-label="切换已安装应用"
+            @change="handleHostMenuSwitcherChange"
+          >
+            <option v-for="item in allApps" :key="item.id" :value="item.id">
+              {{ item.manifest.name }}
+            </option>
+          </select>
+        </div>
+
+        <div class="host-menu-divider" />
+
+        <button
+          id="btn-host-menu-back"
+          type="button"
+          class="host-menu-item"
+          role="menuitem"
+          @click="handleHostMenuBack"
+        >
+          返回 Mortix
+        </button>
+        <button
+          id="btn-host-menu-reload"
+          type="button"
+          class="host-menu-item"
+          role="menuitem"
+          @click="reloadFrameFromHostMenu"
+        >
+          重新加载应用
+        </button>
+        <a
+          v-if="iframeApp && iframeUrl"
+          id="btn-host-menu-external"
+          :href="iframeUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="host-menu-item host-menu-item-link"
+          role="menuitem"
+          @click="closeHostMenu"
+        >
+          在新窗口打开
+        </a>
+        <button
+          v-else
+          id="btn-host-menu-desktop"
+          type="button"
+          class="host-menu-item"
+          role="menuitem"
+          @click="handleInstallFromHostMenu"
+        >
+          安装到桌面 (独立 PWA)
+        </button>
+
+        <div class="host-menu-divider" />
+
+        <button
+          id="btn-host-menu-uninstall"
+          type="button"
+          class="host-menu-item host-menu-item-danger"
+          role="menuitem"
+          @click="handleUninstallFromHostMenu"
+        >
+          卸载此应用
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -449,6 +651,125 @@ function handleUninstallFromMenu() {
 }
 
 .menu-item-danger:hover {
+  background: var(--danger-soft);
+}
+
+.host-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: transparent;
+}
+
+.host-menu {
+  position: fixed;
+  z-index: 100;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.host-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.host-menu-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.host-menu-app-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.host-menu-app-ver {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.host-menu-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 6px 6px;
+}
+
+.host-menu-field-label {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--text-muted);
+}
+
+.host-menu-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.host-menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.host-menu-item {
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.host-menu-item:hover {
+  background: var(--bg-subtle);
+}
+
+.host-menu-item-link {
+  display: block;
+}
+
+.host-menu-item-danger {
+  color: var(--danger);
+}
+
+.host-menu-item-danger:hover {
   background: var(--danger-soft);
 }
 

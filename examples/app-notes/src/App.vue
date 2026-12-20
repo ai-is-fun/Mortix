@@ -14,6 +14,7 @@ const mortix = createMortixApp({ appId: 'quick-notes' })
 const appVersion = __APP_VERSION__
 
 const theme = ref<ResolvedTheme>('light')
+const hostMenuAvailable = ref(mortix.mode === 'embedded')
 const notes = ref<NoteItem[]>([])
 const activeId = ref<string | null>(null)
 const mobileView = ref<'list' | 'editor'>('list')
@@ -202,7 +203,19 @@ function formatTime(ts: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`
 }
 
+async function initHostMenu() {
+  const registration = await mortix.hostMenu.register()
+  hostMenuAvailable.value = registration.supported
+}
+
+function openHostMenu(ev: MouseEvent) {
+  const target = ev.currentTarget
+  const anchor = target instanceof HTMLElement ? target.getBoundingClientRect() : undefined
+  mortix.hostMenu.open(anchor)
+}
+
 onMounted(async () => {
+  void initHostMenu()
   applyTheme(await mortix.theme.get())
   unsubscribeTheme = mortix.theme.onChange(applyTheme)
 
@@ -259,9 +272,22 @@ onBeforeUnmount(() => {
           <strong>轻笔记</strong>
           <span class="version-badge">v{{ appVersion }}</span>
         </div>
-        <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
-          + 新建
-        </button>
+        <div class="sidebar-head-actions">
+          <button
+            v-if="hostMenuAvailable"
+            id="btn-host-menu"
+            type="button"
+            class="host-menu-btn"
+            aria-label="打开 Mortix 菜单"
+            title="Mortix 菜单"
+            @click="openHostMenu"
+          >
+            ⋯
+          </button>
+          <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
+            + 新建
+          </button>
+        </div>
       </div>
 
       <div class="search-wrap">
@@ -332,6 +358,16 @@ onBeforeUnmount(() => {
               @click="deleteNote(activeNote.id)"
             >
               删除
+            </button>
+            <button
+              v-if="hostMenuAvailable"
+              type="button"
+              class="host-menu-btn editor-host-menu-btn"
+              aria-label="打开 Mortix 菜单"
+              title="Mortix 菜单"
+              @click="openHostMenu"
+            >
+              ⋯
             </button>
           </div>
         </div>
@@ -444,6 +480,38 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.sidebar-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.host-menu-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--n-border);
+  background: var(--n-surface);
+  color: var(--n-muted);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.host-menu-btn:hover {
+  background: var(--n-hover);
+  color: var(--n-text);
+}
+
+.editor-host-menu-btn {
+  display: none;
 }
 
 .app-brand {
@@ -761,6 +829,10 @@ button {
   .mobile-back-btn {
     display: inline-flex;
     padding: 6px 10px;
+  }
+
+  .editor-host-menu-btn {
+    display: inline-flex;
   }
 
   .save-indicator-desktop {

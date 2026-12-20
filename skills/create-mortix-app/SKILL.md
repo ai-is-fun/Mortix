@@ -93,6 +93,7 @@ const mortix = createMortixApp({ appId: 'my-tool' })
 1. **主题同步**：挂载时 `applyTheme(await mortix.theme.get())` 设置 `document.documentElement.dataset.theme = theme`，并注册 `mortix.theme.onChange(applyTheme)`，卸载时执行取消订阅函数。
 2. **数据持久化**：用 `await mortix.storage.get<T>(key)` / `await mortix.storage.set(key, plainValue)` 读写数据。**写入前必须把 Vue `ref`/`reactive` 等响应式 Proxy 转为纯对象/数组**（如 `.map(x => ({ ...x }))` 或 `structuredClone(toRaw(val))`），防止 `DataCloneError`。
 3. **轻提示通知**：用 `await mortix.notify('操作成功', 'success')` 代替侵入式弹窗；容器内宿主会自动加应用名前缀，消息本身无需重复应用名。
+4. **宿主菜单（可选）**：如果应用自身 header 想接管壳子 header（避免双层 header），在 header 放一个菜单触发按钮，启动时调用 `await mortix.hostMenu.register()` 声明能力，点击按钮时调用 `mortix.hostMenu.open(buttonEl.getBoundingClientRect())`；壳子探测到后会隐藏自身 header，并从该按钮弹出包含返回 Mortix、切换应用、重载、安装 / 新窗口、卸载的完整菜单。独立窗口下按钮应隐藏。
 
 完整 API 说明与原生 JS 底层 RPC/IndexedDB 协议见 [references/sdk-and-protocol.md](references/sdk-and-protocol.md)。
 

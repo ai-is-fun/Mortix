@@ -22,6 +22,7 @@ const mortix = createMortixApp({ appId: 'focus-timer' })
 const appVersion = __APP_VERSION__
 
 const theme = ref<ResolvedTheme>('light')
+const hostMenuAvailable = ref(mortix.mode === 'embedded')
 const currentMode = ref<TimerMode>('focus')
 const customMinutes = ref(25)
 const remainingSeconds = ref(25 * 60)
@@ -170,7 +171,19 @@ function formatClock(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+async function initHostMenu() {
+  const registration = await mortix.hostMenu.register()
+  hostMenuAvailable.value = registration.supported
+}
+
+function openHostMenu(ev: MouseEvent) {
+  const target = ev.currentTarget
+  const anchor = target instanceof HTMLElement ? target.getBoundingClientRect() : undefined
+  mortix.hostMenu.open(anchor)
+}
+
 onMounted(async () => {
+  void initHostMenu()
   applyTheme(await mortix.theme.get())
   unsubscribeTheme = mortix.theme.onChange(applyTheme)
 
@@ -194,7 +207,20 @@ onBeforeUnmount(() => {
           <span class="brand-dot" />
           <strong>番茄专注</strong>
         </div>
-        <span class="version-pill">v{{ appVersion }}</span>
+        <div class="pomo-head-actions">
+          <span class="version-pill">v{{ appVersion }}</span>
+          <button
+            v-if="hostMenuAvailable"
+            id="btn-host-menu"
+            type="button"
+            class="host-menu-btn"
+            aria-label="打开 Mortix 菜单"
+            title="Mortix 菜单"
+            @click="openHostMenu"
+          >
+            ⋯
+          </button>
+        </div>
       </header>
 
       <div class="preset-tabs" role="tablist">
@@ -409,6 +435,13 @@ button {
   flex-shrink: 0;
 }
 
+.pomo-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .version-pill {
   font-size: 11px;
   padding: 3px 9px;
@@ -418,6 +451,27 @@ button {
   flex-shrink: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.host-menu-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--p-border);
+  background: var(--p-card);
+  color: var(--p-muted);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.host-menu-btn:hover {
+  background: var(--p-subtle);
+  color: var(--p-text);
 }
 
 .preset-tabs {

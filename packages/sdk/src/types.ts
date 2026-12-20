@@ -78,6 +78,7 @@ export type RpcMethod =
   | 'notify'
   | 'theme.get'
   | 'app.getInfo'
+  | 'host.menu.register'
   | 'sync.status'
   | 'sync.upsert'
   | 'sync.delete'
@@ -107,14 +108,42 @@ export interface RpcResponse {
   error?: string
 }
 
-export interface RpcEvent {
-  channel: string
-  type: 'event'
-  event: 'theme-change'
-  payload: {
-    theme: ResolvedTheme
-  }
+export interface MortixHostMenuAnchor {
+  top: number
+  right: number
+  bottom: number
+  left: number
+  width?: number
+  height?: number
 }
+
+export interface MortixHostMenuRegistration {
+  supported: boolean
+  shellHeaderHidden: boolean
+}
+
+export interface MortixHostMenu {
+  register(): Promise<MortixHostMenuRegistration>
+  open(anchor?: MortixHostMenuAnchor): void
+}
+
+export type RpcEvent =
+  | {
+      channel: string
+      type: 'event'
+      event: 'theme-change'
+      payload: {
+        theme: ResolvedTheme
+      }
+    }
+  | {
+      channel: string
+      type: 'event'
+      event: 'host-menu-open'
+      payload: {
+        anchor?: MortixHostMenuAnchor
+      }
+    }
 
 export interface MortixAppInfo {
   id: string
@@ -327,6 +356,7 @@ export interface MortixAppClient {
   readonly mode: 'embedded' | 'standalone'
   readonly storage: MortixAppStorage
   readonly sync: MortixAppSync
+  readonly hostMenu: MortixHostMenu
   notify(message: string, variant?: ToastVariant): Promise<void>
   getInfo(): Promise<MortixAppInfo>
   theme: {
