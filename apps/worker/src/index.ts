@@ -110,7 +110,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (pathname === '/api/url-meta' && method === 'GET') {
-    return handleUrlMeta(request)
+    return handleUrlMeta(request, env)
   }
 
   const appManifestMatch = pathname.match(/^\/api\/apps\/([^/]+)\/mortix-manifest\.json$/)

@@ -14,6 +14,15 @@ const MAX_REDIRECTS = 5
 const MAX_URL_LENGTH = 2048
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
+const DEFAULT_FALLBACK_ENDPOINT = 'https://api.microlink.io/?url={url}'
+const FALLBACK_TIMEOUT_MS = 12000
+const FALLBACK_DISABLED_VALUES = new Set(['off', 'none', 'disabled', 'false'])
+const FALLBACK_TRIGGER_CODES = new Set(['url_fetch_failed', 'url_fetch_timeout'])
+
+export interface UrlMetaEnv {
+  URL_META_FALLBACK_ENDPOINT?: string
+}
+
 function parseIpv4Octets(host: string): number[] | null {
   const parts = host.split('.')
   if (parts.length !== 4) return null
@@ -383,15 +392,116 @@ export function extractUrlMetaFromHtml(html: string, finalUrl: URL): Omit<UrlMet
   }
 }
 
-export async function handleUrlMeta(request: Request): Promise<Response> {
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function buildFallbackEndpoint(template: string, target: URL): string {
+  const encoded = encodeURIComponent(target.toString())
+  if (template.includes('{url}')) {
+    return template.replaceAll('{url}', encoded)
+  }
+  return `${template}${template.includes('?') ? '&' : '?'}url=${encoded}`
+}
+
+async function fetchMetaViaFallback(
+  target: URL,
+  env?: UrlMetaEnv,
+): Promise<Omit<UrlMeta, 'url'> | null> {
+  const template = env?.URL_META_FALLBACK_ENDPOINT?.trim() || DEFAULT_FALLBACK_ENDPOINT
+  if (FALLBACK_DISABLED_VALUES.has(template.toLowerCase())) return null
+
+  let endpoint: string
+  try {
+    endpoint = buildFallbackEndpoint(template, target)
+  } catch {
+    return null
+  }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), FALLBACK_TIMEOUT_MS)
+  try {
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'MortixBot/1.0 (+https://github.com/ai-is-fun/Mortix)',
+      },
+    })
+    if (!response.ok) return null
+
+    let payload: unknown
+    try {
+      payload = await response.json()
+    } catch {
+      return null
+    }
+    if (!payload || typeof payload !== 'object') return null
+    const record = payload as {
+      status?: unknown
+      data?: Record<string, unknown>
+    }
+    if (record.status !== 'success' || !record.data || typeof record.data !== 'object') {
+      return null
+    }
+    const data = record.data
+
+    const title = cleanText(
+      asNonEmptyString(data.title) ?? asNonEmptyString(data.publisher) ?? null,
+      160,
+    )
+    const description = cleanText(asNonEmptyString(data.description) ?? null, 320)
+    const siteName = cleanText(asNonEmptyString(data.publisher) ?? null, 120)
+
+    const rawLogo = data.logo
+    const logoUrl =
+      typeof rawLogo === 'string'
+        ? rawLogo
+        : rawLogo && typeof rawLogo === 'object'
+          ? asNonEmptyString((rawLogo as { url?: unknown }).url)
+          : null
+    const iconUrl =
+      resolveHttpUrl(logoUrl ?? undefined, target) ?? resolveHttpUrl('/favicon.ico', target)
+
+    if (!title && !description && !siteName) return null
+
+    return {
+      title: title || null,
+      description: description || null,
+      iconUrl,
+      siteName,
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function handleUrlMeta(request: Request, env?: UrlMetaEnv): Promise<Response> {
   const requestUrl = new URL(request.url)
   const rawUrl = requestUrl.searchParams.get('url') ?? ''
   const target = assertPublicHttpUrl(rawUrl)
-  const { finalUrl, html } = await fetchHtmlWithSafeRedirects(target)
-  const meta = extractUrlMetaFromHtml(html, finalUrl)
-  return jsonResponse({
-    ok: true,
-    url: finalUrl.toString(),
-    ...meta,
-  })
+
+  try {
+    const { finalUrl, html } = await fetchHtmlWithSafeRedirects(target)
+    const meta = extractUrlMetaFromHtml(html, finalUrl)
+    return jsonResponse({
+      ok: true,
+      url: finalUrl.toString(),
+      ...meta,
+    })
+  } catch (err) {
+    if (!(err instanceof HttpError) || !FALLBACK_TRIGGER_CODES.has(err.code)) throw err
+    // 直接抓取被 Cloudflare 边缘拦截（如 Worker 访问同属 CF 的目标域名返回 522）时，
+    // 改走非 CF 中转服务获取元数据。
+    const fallbackMeta = await fetchMetaViaFallback(target, env)
+    if (!fallbackMeta) throw err
+    return jsonResponse({
+      ok: true,
+      url: target.toString(),
+      ...fallbackMeta,
+    })
+  }
 }
