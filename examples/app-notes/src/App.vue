@@ -533,7 +533,6 @@ async function syncNow() {
 
 async function handleSyncClick() {
   if (syncState.syncing) return
-  if (!syncState.checked) await refreshSyncState()
   await syncNow()
 }
 
@@ -590,14 +589,33 @@ async function resolveSyncConflict(
   }
 }
 
-const syncStatusText = computed(() => {
-  if (syncState.syncing) return '正在同步...'
-  if (!syncState.checked) return '正在检查同步状态...'
-  if (!syncState.loggedIn) return '未登录，登录后可同步'
-  if (syncState.conflicts.length > 0) return `${syncState.conflicts.length} 条冲突待处理`
-  if (syncState.pendingCount > 0) return `待同步 ${syncState.pendingCount} 条`
-  if (syncMeta.lastSyncAt) return `上次同步 ${formatTime(new Date(syncMeta.lastSyncAt).getTime())}`
-  return '已连接'
+const syncBadgeCount = computed(() =>
+  syncState.conflicts.length > 0 ? syncState.conflicts.length : syncState.pendingCount,
+)
+
+const syncButtonClass = computed(() => ({
+  'is-syncing': syncState.syncing,
+  'has-error': Boolean(syncState.lastError) && !syncState.syncing,
+  'has-conflicts': syncState.conflicts.length > 0 && !syncState.syncing,
+}))
+
+const syncTitle = computed(() => {
+  if (syncState.syncing) return '正在同步数据...'
+  const parts = ['立即同步']
+  if (syncState.conflicts.length > 0) {
+    parts.push(`${syncState.conflicts.length} 条冲突待处理`)
+  }
+  if (syncState.pendingCount > 0) {
+    parts.push(`待同步 ${syncState.pendingCount} 条`)
+  }
+  if (syncState.lastError) {
+    parts.push(`上次同步失败：${syncState.lastError}`)
+  } else if (syncMeta.lastSyncAt) {
+    parts.push(`上次同步：${formatTime(new Date(syncMeta.lastSyncAt).getTime())}`)
+  } else if (!syncState.loggedIn) {
+    parts.push('未登录，登录后可同步')
+  }
+  return parts.join(' · ')
 })
 
 function exportMarkdown() {
@@ -682,9 +700,14 @@ function handleHostMenuClick(ev: MouseEvent) {
   mortix.hostMenu.open(hostMenuAnchor(ev.currentTarget))
 }
 
-function handleOnlineSync() {
-  void refreshSyncState()
+function handleOnline() {
   void syncInBackground()
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    void syncInBackground()
+  }
 }
 
 onMounted(async () => {
@@ -728,11 +751,12 @@ onMounted(async () => {
   loaded.value = true
   saveStatus.value = 'saved'
   activeId.value = sortedNotes.value[0]?.id ?? null
-  void refreshSyncState()
   void syncInBackground()
   if (typeof window !== 'undefined') {
-    window.addEventListener('online', handleOnlineSync)
-    window.addEventListener('focus', handleOnlineSync)
+    window.addEventListener('online', handleOnline)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
   }
 })
 
@@ -756,14 +780,22 @@ onBeforeUnmount(() => {
   if (syncTimer) clearTimeout(syncTimer)
   unsubscribeTheme?.()
   if (typeof window !== 'undefined') {
-    window.removeEventListener('online', handleOnlineSync)
-    window.removeEventListener('focus', handleOnlineSync)
+    window.removeEventListener('online', handleOnline)
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
   }
 })
 </script>
 
 <template>
-  <div :class="['notes-app', mobileView === 'editor' ? 'mobile-editor' : 'mobile-list']">
+  <div
+    :class="[
+      'notes-app',
+      mobileView === 'editor' ? 'mobile-editor' : 'mobile-list',
+      { 'has-active-note': Boolean(activeNote) },
+    ]"
+  >
     <aside class="sidebar">
       <div class="sidebar-head">
         <div class="app-brand">
@@ -772,6 +804,49 @@ onBeforeUnmount(() => {
           <span class="version-badge">v{{ appVersion }}</span>
         </div>
         <div class="sidebar-head-actions">
+          <button
+            id="btn-sync-notes-sidebar"
+            type="button"
+            class="host-menu-btn sidebar-sync-btn sync-btn"
+            :class="syncButtonClass"
+            :disabled="syncState.syncing"
+            :aria-label="syncState.syncing ? '正在同步数据' : '立即同步'"
+            :aria-busy="syncState.syncing"
+            :title="syncTitle"
+            @click="handleSyncClick"
+          >
+            <svg
+              class="sync-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 11a8 8 0 0 0-14.5-4.5L5 7" />
+              <path d="M4 3v4h4" />
+              <path d="M4 13a8 8 0 0 0 14.5 4.5L19 17" />
+              <path d="M20 21v-4h-4" />
+            </svg>
+            <span
+              v-if="syncState.lastError && !syncState.syncing && syncBadgeCount === 0"
+              class="sync-dot"
+              aria-hidden="true"
+            />
+            <span
+              v-else-if="syncBadgeCount > 0 && !syncState.syncing"
+              class="sync-badge"
+              :class="syncState.conflicts.length > 0 ? 'warn' : 'pending'"
+              aria-hidden="true"
+            >
+              {{ syncBadgeCount > 99 ? '99+' : syncBadgeCount }}
+            </span>
+          </button>
+          <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
+            + 新建
+          </button>
           <button
             v-if="hostMenuAvailable"
             id="btn-host-menu"
@@ -789,44 +864,18 @@ onBeforeUnmount(() => {
           >
             ⋯
           </button>
-          <button id="btn-new-note" type="button" class="btn-primary" @click="createNote">
-            + 新建
-          </button>
         </div>
       </div>
 
-      <div class="sync-bar">
-        <button
-          id="btn-sync-notes"
-          type="button"
-          class="sync-btn"
-          :class="{ syncing: syncState.syncing }"
-          :disabled="syncState.syncing"
-          :title="
-            syncState.lastError
-              ? `同步失败：${syncState.lastError}`
-              : syncState.loggedIn
-                ? `已登录${syncState.user?.displayName || syncState.user?.username ? `：${syncState.user?.displayName || syncState.user?.username}` : ''}`
-                : '登录 Mortix 账号后可跨设备同步'
-          "
-          @click="handleSyncClick"
-        >
-          <span class="sync-icon" aria-hidden="true">↻</span>
-          <span>{{ syncState.syncing ? '同步中...' : '同步' }}</span>
-        </button>
-        <span class="sync-status" :class="{ error: Boolean(syncState.lastError) }">
-          {{ syncStatusText }}
-        </span>
-        <button
-          v-if="syncState.conflicts.length > 0"
-          id="btn-sync-conflicts"
-          type="button"
-          class="conflict-btn"
-          @click="showConflictModal = true"
-        >
-          处理冲突
-        </button>
-      </div>
+      <button
+        v-if="syncState.conflicts.length > 0"
+        id="btn-sync-conflicts-sidebar"
+        type="button"
+        class="conflict-banner"
+        @click="showConflictModal = true"
+      >
+        有 {{ syncState.conflicts.length }} 条同步冲突，点击处理
+      </button>
 
       <div class="search-wrap">
         <input
@@ -878,13 +927,56 @@ onBeforeUnmount(() => {
           </span>
           <div class="toolbar-actions">
             <button
-              id="btn-sync-notes-mobile"
+              id="btn-sync-notes"
               type="button"
-              class="btn-ghost toolbar-sync-btn"
+              class="btn-ghost sync-btn toolbar-sync-btn"
+              :class="syncButtonClass"
               :disabled="syncState.syncing"
+              :aria-label="syncState.syncing ? '正在同步数据' : '立即同步'"
+              :aria-busy="syncState.syncing"
+              :title="syncTitle"
               @click="handleSyncClick"
             >
-              {{ syncState.syncing ? '同步中...' : '同步' }}
+              <svg
+                class="sync-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 0 0-14.5-4.5L5 7" />
+                <path d="M4 3v4h4" />
+                <path d="M4 13a8 8 0 0 0 14.5 4.5L19 17" />
+                <path d="M20 21v-4h-4" />
+              </svg>
+              <span class="sync-btn-label">
+                {{ syncState.syncing ? '同步中' : '同步' }}
+              </span>
+              <span
+                v-if="syncState.lastError && !syncState.syncing && syncBadgeCount === 0"
+                class="sync-dot"
+                aria-hidden="true"
+              />
+              <span
+                v-else-if="syncBadgeCount > 0 && !syncState.syncing"
+                class="sync-badge"
+                :class="syncState.conflicts.length > 0 ? 'warn' : 'pending'"
+                aria-hidden="true"
+              >
+                {{ syncBadgeCount > 99 ? '99+' : syncBadgeCount }}
+              </span>
+            </button>
+            <button
+              v-if="syncState.conflicts.length > 0"
+              id="btn-sync-conflicts"
+              type="button"
+              class="btn-ghost conflict-btn"
+              @click="showConflictModal = true"
+            >
+              冲突 {{ syncState.conflicts.length }}
             </button>
             <button
               id="btn-pin-note"
@@ -922,6 +1014,14 @@ onBeforeUnmount(() => {
             >
               ⋯
             </button>
+          </div>
+          <div
+            v-if="syncState.syncing"
+            class="sync-progress"
+            role="progressbar"
+            aria-label="正在同步数据"
+          >
+            <span class="sync-progress-bar" />
           </div>
         </div>
 
@@ -1037,6 +1137,7 @@ onBeforeUnmount(() => {
   --n-text: #1c1917;
   --n-muted: #78716c;
   --n-accent: #d97706;
+  --n-warning: #b45309;
   --n-danger: #dc2626;
 }
 
@@ -1050,6 +1151,7 @@ onBeforeUnmount(() => {
   --n-text: #f4f4f5;
   --n-muted: #a1a1aa;
   --n-accent: #f59e0b;
+  --n-warning: #fbbf24;
   --n-danger: #ef4444;
 }
 
@@ -1196,47 +1298,51 @@ button {
   padding: 0 14px 10px;
 }
 
-.sync-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px 10px;
-  min-width: 0;
+.sidebar-sync-btn {
+  position: relative;
+  overflow: visible;
 }
 
-.sync-btn {
+@media (min-width: 721px) {
+  .notes-app.has-active-note .sidebar-sync-btn {
+    display: none;
+  }
+}
+
+.toolbar-sync-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--n-border);
-  background: var(--n-surface);
-  color: var(--n-text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.sync-btn:hover:not(:disabled) {
-  background: var(--n-hover);
-  border-color: var(--n-accent);
+  gap: 5px;
+  overflow: visible;
 }
 
 .sync-btn:disabled {
   cursor: default;
-  opacity: 0.75;
+  opacity: 0.8;
+}
+
+.sync-btn.is-syncing {
+  background: var(--n-hover);
+  color: var(--n-accent);
+}
+
+.sync-btn.has-error .sync-icon {
+  color: var(--n-danger);
+}
+
+.sync-btn.has-conflicts .sync-icon {
+  color: var(--n-warning);
 }
 
 .sync-icon {
-  display: inline-block;
-  font-size: 13px;
-  line-height: 1;
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
-.sync-btn.syncing .sync-icon {
+.sync-btn.is-syncing .sync-icon {
   animation: sync-spin 0.9s linear infinite;
 }
 
@@ -1246,18 +1352,73 @@ button {
   }
 }
 
-.sync-status {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--n-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.sync-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--n-danger);
+  box-shadow: 0 0 0 2px var(--n-surface);
 }
 
-.sync-status.error {
-  color: var(--n-danger);
+.sync-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--n-surface);
+}
+
+.sync-badge.pending {
+  background: var(--n-accent);
+  color: #fff;
+}
+
+.sync-badge.warn {
+  background: var(--n-warning);
+  color: #fff;
+}
+
+.sync-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--n-accent) 15%, transparent);
+  pointer-events: none;
+}
+
+.sync-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--n-accent), transparent);
+  animation: sync-progress-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes sync-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
 }
 
 .conflict-btn {
@@ -1278,9 +1439,22 @@ button {
   color: #fff;
 }
 
-.toolbar-sync-btn {
-  display: none;
-  align-items: center;
+.conflict-banner {
+  margin: 0 14px 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--n-danger);
+  background: transparent;
+  color: var(--n-danger);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.conflict-banner:hover {
+  background: var(--n-danger);
+  color: #fff;
 }
 
 .conflict-modal-backdrop {
@@ -1498,6 +1672,7 @@ button {
 }
 
 .editor-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1617,18 +1792,15 @@ button {
     padding: calc(12px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
   }
 
-  .search-wrap,
-  .sync-bar {
+  .search-wrap {
     padding-left: max(14px, env(safe-area-inset-left, 0px));
     padding-right: max(14px, env(safe-area-inset-right, 0px));
-  }
-
-  .search-wrap {
     padding-bottom: 10px;
   }
 
-  .sync-bar {
-    padding-bottom: 10px;
+  .conflict-banner {
+    margin-left: max(14px, env(safe-area-inset-left, 0px));
+    margin-right: max(14px, env(safe-area-inset-right, 0px));
   }
 
   .search-input {
@@ -1660,7 +1832,11 @@ button {
   }
 
   .toolbar-sync-btn {
-    display: inline-flex;
+    padding: 5px 8px;
+  }
+
+  .toolbar-sync-btn .sync-btn-label {
+    display: none;
   }
 
   .save-indicator-desktop {
