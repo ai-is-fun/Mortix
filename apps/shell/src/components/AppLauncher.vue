@@ -12,7 +12,6 @@ const props = defineProps<{
   apps: InstalledAppRecord[]
   checkingAppId: string | null
   updateVersions?: Record<string, string>
-  autoCheckingUpdates?: boolean
   autoUpdateApps?: Record<string, boolean>
   autoUpdatingIds?: string[]
 }>()
@@ -38,10 +37,6 @@ interface ContextMenuState {
 }
 
 const contextMenu = ref<ContextMenuState | null>(null)
-
-const updateCount = computed(
-  () => props.apps.filter((app) => Boolean(props.updateVersions?.[app.id])).length,
-)
 
 const filteredApps = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -361,14 +356,10 @@ onBeforeUnmount(() => {
       <div class="launcher-heading">
         <h1 class="page-title">启动台</h1>
         <p class="page-subtitle">
-          点击图标打开应用；拖拽可自由调整顺序，右键或长按图标可检查更新、安装到桌面或卸载。
+          点击图标打开应用；拖拽可自由调整顺序，右键或长按图标可操作应用，右上角按钮可刷新更新列表。
         </p>
       </div>
       <div class="launcher-tools">
-        <span v-if="autoCheckingUpdates" class="update-status">正在检查更新...</span>
-        <span v-else-if="updateCount > 0" class="update-status update-status-found">
-          {{ updateCount }} 个应用有新版本
-        </span>
         <input
           v-if="apps.length >= 2"
           id="input-search-installed"
@@ -626,16 +617,6 @@ onBeforeUnmount(() => {
 
 .add-app-btn {
   height: 36px;
-}
-
-.update-status {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.update-status-found {
-  color: var(--warning);
-  font-weight: 600;
 }
 
 .launcher-grid {

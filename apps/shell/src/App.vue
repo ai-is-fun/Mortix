@@ -117,6 +117,8 @@ const updateVersions = computed<Record<string, string>>(() => {
   return map
 })
 
+const updateCount = computed(() => Object.keys(availableUpdates.value).length)
+
 const orderedApps = computed(() => applyLauncherOrder(installedApps.value, launcherOrder.value))
 
 const mainClass = computed(() => ({
@@ -341,18 +343,31 @@ function canCheckAppUpdate(app: InstalledAppRecord): boolean {
   return true
 }
 
-async function checkAllInstalledUpdates() {
-  if (route.value !== 'apps') return
-  await waitForShellUpdateCheck()
-  if (route.value !== 'apps' || isShellUpdatePending()) return
-  if (autoCheckingUpdates.value) return
+async function checkAllInstalledUpdates(options?: { manual?: boolean }): Promise<number | null> {
+  const manual = options?.manual === true
+  if (!manual) {
+    if (route.value !== 'apps') return null
+    await waitForShellUpdateCheck()
+    if (route.value !== 'apps' || isShellUpdatePending()) return null
+  } else if (isShellUpdatePending()) {
+    pushToast('Mortix 正在更新，请稍后再检查应用更新', 'info')
+    return null
+  }
+  if (autoCheckingUpdates.value) return null
   const candidates = installedApps.value.filter(canCheckAppUpdate)
   lastAutoUpdateCheckAt = Date.now()
   const seq = ++autoUpdateCheckSeq
   if (candidates.length === 0) {
     availableUpdates.value = {}
     autoCheckingUpdates.value = false
-    return
+    if (manual) {
+      if (installedApps.value.length === 0) {
+        pushToast('还没有安装任何应用', 'info')
+      } else {
+        pushToast('没有可检查更新的应用', 'info')
+      }
+    }
+    return 0
   }
   autoCheckingUpdates.value = true
   try {
@@ -366,7 +381,7 @@ async function checkAllInstalledUpdates() {
         }
       }),
     )
-    if (seq !== autoUpdateCheckSeq) return
+    if (seq !== autoUpdateCheckSeq) return null
     const next: Record<string, AppUpdateCheckResult> = {}
     const appById = new Map(candidates.map((app) => [app.id, app]))
     for (const entry of entries) {
@@ -380,11 +395,26 @@ async function checkAllInstalledUpdates() {
       const app = appById.get(id)
       if (app) void autoUpdateApp(app, result)
     }
+    const foundCount = Object.keys(next).length
+    if (manual) {
+      pushToast(
+        foundCount > 0
+          ? `发现 ${foundCount} 个应用有新版本`
+          : '所有应用都是最新版本',
+        foundCount > 0 ? 'info' : 'success',
+      )
+    }
+    return foundCount
   } finally {
     if (seq === autoUpdateCheckSeq) {
       autoCheckingUpdates.value = false
     }
   }
+}
+
+async function handleManualCheckUpdates() {
+  if (autoCheckingUpdates.value) return
+  await checkAllInstalledUpdates({ manual: true })
 }
 
 async function performAppUpdate(
@@ -733,9 +763,12 @@ onBeforeUnmount(() => {
       :theme-mode="themeMode"
       :user="currentUser"
       :auth-loading="!authInitialized"
+      :checking-updates="autoCheckingUpdates"
+      :update-count="updateCount"
       @home="handleHome"
       @open-admin="showAdminModal = true"
       @change-theme="handleChangeTheme"
+      @check-updates="handleManualCheckUpdates"
       @login="showAuthModal = true"
       @logout="handleLogout"
     />
@@ -768,7 +801,6 @@ onBeforeUnmount(() => {
         :apps="orderedApps"
         :checking-app-id="checkingAppId"
         :update-versions="updateVersions"
-        :auto-checking-updates="autoCheckingUpdates"
         :auto-update-apps="autoUpdateApps"
         :auto-updating-ids="autoUpdatingIds"
         @open="openApp"
