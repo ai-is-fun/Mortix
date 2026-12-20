@@ -291,47 +291,48 @@ onBeforeUnmount(() => {
           </svg>
         </button>
 
-        <div v-if="user" ref="accountMenuRef" class="account-menu">
+        <div ref="accountMenuRef" class="account-menu">
           <button
+            v-if="user"
             id="btn-account-menu"
             type="button"
             class="account-trigger"
             aria-haspopup="menu"
             :aria-expanded="accountMenuOpen"
             :title="`已登录：${user.username}`"
+            :aria-label="`账号菜单：${user.username}`"
             @click.stop="toggleAccountMenu"
           >
             <span class="account-avatar">{{ userInitial }}</span>
-            <span class="account-name">{{ userDisplayName }}</span>
+          </button>
+
+          <button
+            v-else
+            id="btn-login"
+            type="button"
+            class="icon-btn"
+            :disabled="authLoading"
+            :aria-busy="authLoading"
+            :title="authLoading ? '正在检查登录状态...' : '登录'"
+            :aria-label="authLoading ? '正在检查登录状态' : '登录'"
+            @click="emit('login')"
+          >
             <svg
-              class="account-chevron"
               aria-hidden="true"
               viewBox="0 0 24 24"
-              width="14"
-              height="14"
+              width="17"
+              height="17"
               fill="none"
               stroke="currentColor"
-              stroke-width="2"
+              stroke-width="1.8"
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-              <path d="m6 9 6 6 6-6" />
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20a8 8 0 0 1 16 0" />
             </svg>
           </button>
         </div>
-
-        <button
-          v-else
-          id="btn-login"
-          type="button"
-          class="btn btn-sm btn-primary"
-          :disabled="authLoading"
-          :aria-busy="authLoading"
-          @click="emit('login')"
-        >
-          <span v-if="authLoading" class="btn-spinner" aria-hidden="true" />
-          {{ authLoading ? '加载中...' : '登录' }}
-        </button>
       </div>
     </div>
   </header>
@@ -541,16 +542,6 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.btn-spinner {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
-  flex-shrink: 0;
-  animation: topbar-spin 0.75s linear infinite;
-}
-
 @keyframes topbar-spin {
   to {
     transform: rotate(360deg);
@@ -564,16 +555,14 @@ onBeforeUnmount(() => {
 .account-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  width: 34px;
   height: 34px;
-  padding: 0 9px 0 4px;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  max-width: 190px;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -592,17 +581,6 @@ onBeforeUnmount(() => {
   color: var(--accent);
   font-size: 12px;
   font-weight: 700;
-  flex-shrink: 0;
-}
-
-.account-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-chevron {
-  color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -716,19 +694,6 @@ onBeforeUnmount(() => {
 @media (max-width: 540px) {
   .version-pill,
   .status-pill {
-    display: none;
-  }
-
-  .account-name {
-    display: none;
-  }
-
-  .account-trigger {
-    padding: 0 5px 0 4px;
-    max-width: none;
-  }
-
-  .account-chevron {
     display: none;
   }
 }
