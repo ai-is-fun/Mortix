@@ -127,7 +127,7 @@ const info = await mortix.getInfo()
 
 ### 宿主菜单（壳子 header 合并，`mortix.hostMenu`）
 
-壳子全屏容器内原本自带一条 header（返回 Mortix、应用切换、重载、安装到桌面 / 新窗口、卸载）。如果子应用自己的 header 已经能承载这些入口，可以在子应用 header 中放一个触发按钮，并向壳子声明能力；壳子探测到后会自动隐藏自身 header，把菜单改为从子应用按钮触发：
+壳子全屏容器内的 header（返回 Mortix、应用切换、重载、安装到桌面 / 新窗口、卸载）默认隐藏。如果子应用自己的 header 已经能承载这些入口，可以在子应用 header 中放一个触发按钮，并向壳子声明能力；壳子探测到声明后会保持隐藏自身 header，把菜单改为从子应用按钮触发。如果启动后未检测到声明（或为跨域在线网址应用），壳子会自动恢复显示自身 header：
 
 ```ts
 // 应用启动时声明：本应用 header 已提供 Mortix 宿主菜单触发按钮
@@ -140,7 +140,7 @@ mortix.hostMenu.open(buttonEl.getBoundingClientRect())
 
 - 常见做法：模块初始化时先用 `mortix.mode === 'embedded'` 控制按钮初始显隐，挂载后再以 `registration.supported` 为准；独立窗口（`/p/<appId>/`、PWA、本地 dev）下按钮应隐藏。
 - 壳子菜单会展示当前壳子 header 的全部功能，子应用不需要自己实现返回、重载、卸载或切换应用逻辑。
-- 未调用 `register()` 的子应用（以及跨域在线网址应用）保持原有壳子 header，互不影响。
+- 未调用 `register()` 的子应用（以及跨域在线网址应用）会在探测超时后显示原有壳子 header，互不影响。
 
 ---
 

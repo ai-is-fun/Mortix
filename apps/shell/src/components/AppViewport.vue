@@ -9,7 +9,7 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   allApps: InstalledAppRecord[]
-  shellHeaderHidden?: boolean
+  shellHeaderVisible?: boolean
   hostMenuRequest?: { id: number; anchor?: MortixHostMenuAnchor } | null
 }>()
 
@@ -98,9 +98,9 @@ watch(
 )
 
 watch(
-  () => props.shellHeaderHidden,
-  (hidden) => {
-    if (!hidden) hostMenuOpen.value = false
+  () => props.shellHeaderVisible,
+  (visible) => {
+    if (!visible) hostMenuOpen.value = false
   },
 )
 
@@ -197,7 +197,7 @@ function handleUninstallFromHostMenu() {
 
 <template>
   <div class="viewport-shell">
-    <header v-if="!shellHeaderHidden" class="viewport-bar">
+    <header v-if="shellHeaderVisible" class="viewport-bar">
       <div class="bar-inner">
         <div class="bar-left">
           <button

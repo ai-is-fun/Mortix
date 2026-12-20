@@ -63,6 +63,9 @@ interface PendingAppUpdate {
   zipPackage?: PreparedZipPackage
 }
 
+type HostMenuStatus = 'pending' | 'supported' | 'unsupported'
+const HOST_MENU_DETECTION_TIMEOUT_MS = 1200
+
 const myTab = ref<'launcher' | 'store'>('launcher')
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
@@ -76,15 +79,19 @@ const pendingUpdate = ref<PendingAppUpdate | null>(null)
 const updatingApp = ref(false)
 const updateProgress = ref<InstallProgress | null>(null)
 const showAuthModal = ref(false)
-const activeAppHostMenu = ref(false)
+const hostMenuStatus = ref<HostMenuStatus>('pending')
 const hostMenuRequest = ref<{ id: number; anchor?: MortixHostMenuAnchor } | null>(null)
 let hostMenuRequestSeq = 0
+let hostMenuDetectionTimer: ReturnType<typeof setTimeout> | null = null
+const hostMenuUnsupportedKeys = new Set<string>()
 const availableUpdates = ref<Record<string, AppUpdateCheckResult>>({})
 const autoCheckingUpdates = ref(false)
 const autoUpdateApps = ref<Record<string, boolean>>({})
 const autoUpdatingIds = ref<string[]>([])
 const autoUpdateCheckInFlight = new Set<string>()
 let autoUpdateCheckSeq = 0
+
+const shellHeaderVisible = computed(() => hostMenuStatus.value === 'unsupported')
 
 const updateVersions = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {}
@@ -105,23 +112,64 @@ const mainClass = computed(() => ({
   'shell-main-landing': route.value === 'home',
 }))
 
+function hostMenuCacheKey(app: InstalledAppRecord): string {
+  return `${app.id}@${app.manifest.version}`
+}
+
+function clearHostMenuDetectionTimer() {
+  if (hostMenuDetectionTimer === null) return
+  clearTimeout(hostMenuDetectionTimer)
+  hostMenuDetectionTimer = null
+}
+
+function resetHostMenuState() {
+  clearHostMenuDetectionTimer()
+  hostMenuStatus.value = 'pending'
+  hostMenuRequest.value = null
+}
+
+function markHostMenuUnsupported(app: InstalledAppRecord) {
+  clearHostMenuDetectionTimer()
+  hostMenuStatus.value = 'unsupported'
+  hostMenuUnsupportedKeys.add(hostMenuCacheKey(app))
+}
+
+function primeHostMenuStateForApp(app: InstalledAppRecord) {
+  hostMenuStatus.value =
+    isIframeApp(app) || hostMenuUnsupportedKeys.has(hostMenuCacheKey(app))
+      ? 'unsupported'
+      : 'pending'
+}
+
+function startHostMenuDetection(app: InstalledAppRecord) {
+  clearHostMenuDetectionTimer()
+  if (hostMenuUnsupportedKeys.has(hostMenuCacheKey(app))) {
+    hostMenuStatus.value = 'unsupported'
+    return
+  }
+  hostMenuStatus.value = 'pending'
+  hostMenuDetectionTimer = setTimeout(() => {
+    hostMenuDetectionTimer = null
+    if (hostMenuStatus.value !== 'pending') return
+    if (!activeApp.value || activeApp.value.id !== app.id) return
+    markHostMenuUnsupported(app)
+  }, HOST_MENU_DETECTION_TIMEOUT_MS)
+}
+
 const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
   getTheme: () => resolvedTheme.value,
-  onHostMenuRegister: () => {
-    activeAppHostMenu.value = true
+  onHostMenuRegister: (app) => {
+    clearHostMenuDetectionTimer()
+    hostMenuUnsupportedKeys.delete(hostMenuCacheKey(app))
+    hostMenuStatus.value = 'supported'
   },
   onHostMenuOpen: (anchor) => {
-    if (!activeAppHostMenu.value) return
+    if (hostMenuStatus.value !== 'supported') return
     hostMenuRequestSeq += 1
     hostMenuRequest.value = { id: hostMenuRequestSeq, anchor }
   },
 })
-
-function resetHostMenuState() {
-  activeAppHostMenu.value = false
-  hostMenuRequest.value = null
-}
 
 async function reloadApps() {
   installedApps.value = await listInstalledApps()
@@ -168,6 +216,7 @@ async function openApp(
   const historyMode = options?.history ?? (activeApp.value ? 'replace' : 'push')
   resetHostMenuState()
   activeApp.value = app
+  primeHostMenuStateForApp(app)
   syncUrlWithApp(app.id, historyMode)
   void maybeAutoUpdateOpenedApp(app)
 }
@@ -197,6 +246,7 @@ function handlePopState() {
     hostBridge.attach(null, null)
     resetHostMenuState()
     activeApp.value = found
+    primeHostMenuStateForApp(found)
   } else {
     syncUrlWithApp(null, 'replace')
     if (activeApp.value) {
@@ -209,11 +259,21 @@ function handlePopState() {
 
 function handleIframeReady(iframe: HTMLIFrameElement | null) {
   resetHostMenuState()
-  if (!activeApp.value || isIframeApp(activeApp.value)) {
+  if (!activeApp.value) {
+    hostBridge.attach(null, null)
+    return
+  }
+  if (isIframeApp(activeApp.value)) {
+    hostMenuStatus.value = 'unsupported'
+    hostBridge.attach(null, null)
+    return
+  }
+  if (!iframe) {
     hostBridge.attach(null, null)
     return
   }
   hostBridge.attach(iframe, activeApp.value)
+  startHostMenuDetection(activeApp.value)
 }
 
 async function handleAppInstalled(record: InstalledAppRecord) {
@@ -592,6 +652,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  clearHostMenuDetectionTimer()
   hostBridge.destroy()
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)
@@ -607,7 +668,7 @@ onBeforeUnmount(() => {
     :key="`${activeApp.id}:${activeApp.manifest.version}`"
     :app="activeApp"
     :all-apps="installedApps"
-    :shell-header-hidden="activeAppHostMenu"
+    :shell-header-visible="shellHeaderVisible"
     :host-menu-request="hostMenuRequest"
     @back="closeActiveApp"
     @switch-app="openApp"
