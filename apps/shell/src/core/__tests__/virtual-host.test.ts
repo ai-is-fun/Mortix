@@ -188,6 +188,19 @@ describe('SW virtual-host helpers', () => {
     expect(script).toContain('swBase + \'sw.js\'')
   })
 
+  it('requests auto-update from the service worker before the standalone early return', () => {
+    const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/')
+    const standaloneReturnIdx = script.indexOf('if (isStandalone) return;')
+    const requestCallIdx = script.indexOf('requestAutoUpdateCheck();')
+    const requestDefIdx = script.indexOf("type: 'CHECK_APP_UPDATE'")
+    const resultDefIdx = script.indexOf('MORTIX_APP_UPDATE_RESULT')
+
+    expect(requestCallIdx).toBeGreaterThan(-1)
+    expect(requestCallIdx).toBeLessThan(standaloneReturnIdx)
+    expect(requestDefIdx).toBeGreaterThan(-1)
+    expect(resultDefIdx).toBeGreaterThan(-1)
+  })
+
   it('renders cache-missing fallback page safely with app info and shell link', () => {
     const badRecord: InstalledAppRecord = {
       ...sampleRecord,

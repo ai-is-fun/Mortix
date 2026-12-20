@@ -4,6 +4,7 @@ import {
   MORTIX_SHELL_CACHE_PREFIX,
 } from '@mortix/sdk'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
+import { autoUpdateAppIfEnabled } from './app-updater.js'
 import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
 import {
   buildAppWebManifest,
@@ -95,7 +96,7 @@ sw.addEventListener('activate', (event: ExtendableEvent) => {
 })
 
 sw.addEventListener('message', (event: ExtendableMessageEvent) => {
-  const data = event.data as { type?: string } | undefined
+  const data = event.data as { type?: string; appId?: unknown } | undefined
   if (!data) return
   if (data.type === 'SKIP_WAITING') {
     void sw.skipWaiting()
@@ -106,6 +107,24 @@ sw.addEventListener('message', (event: ExtendableMessageEvent) => {
       appVersion: APP_VERSION,
       buildId: BUILD_ID,
     })
+  } else if (data.type === 'CHECK_APP_UPDATE' && typeof data.appId === 'string' && data.appId) {
+    const port = event.ports[0]
+    const appId = data.appId
+    const task = autoUpdateAppIfEnabled(appId, {
+      origin: sw.location.origin,
+      basePath: SCOPE_PATH,
+    })
+    if (port) {
+      void task.then((outcome) => {
+        port.postMessage({
+          type: 'MORTIX_APP_UPDATE_RESULT',
+          appId,
+          updated: outcome.updated,
+          version: outcome.version,
+        })
+      })
+    }
+    event.waitUntil(task.then(() => undefined))
   }
 })
 

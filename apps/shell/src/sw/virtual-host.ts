@@ -238,6 +238,52 @@ export function buildPwaHelperScript(record: InstalledAppRecord, basePath = '/')
   }
 
   var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+
+  function showUpdateNotice(version) {
+    try {
+      var el = document.createElement('div');
+      el.id = 'mortix-update-notice';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:2147483646;padding:10px 16px;border-radius:10px;background:rgba(24,24,27,0.94);color:#fafafa;font:13px system-ui,-apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.24);max-width:calc(100vw - 32px);text-align:center;';
+      el.textContent = '应用已更新到 v' + version + '，正在刷新…';
+      (document.body || document.documentElement).appendChild(el);
+    } catch (e) {}
+  }
+
+  function requestAutoUpdateCheck() {
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+    if (typeof MessageChannel === 'undefined') return;
+    var sent = false;
+    function send(worker) {
+      if (sent || !worker) return;
+      sent = true;
+      var channel = new MessageChannel();
+      var timer = setTimeout(function () {
+        try { channel.port1.close(); } catch (e) {}
+      }, 120000);
+      channel.port1.onmessage = function (ev) {
+        clearTimeout(timer);
+        var data = ev.data;
+        if (!data || data.type !== 'MORTIX_APP_UPDATE_RESULT' || data.appId !== appId) return;
+        if (!data.updated) return;
+        showUpdateNotice(data.version || '');
+        setTimeout(function () { window.location.reload(); }, 600);
+      };
+      try {
+        worker.postMessage({ type: 'CHECK_APP_UPDATE', appId: appId }, [channel.port2]);
+      } catch (e) {
+        clearTimeout(timer);
+      }
+    }
+    try {
+      navigator.serviceWorker.ready.then(function (reg) {
+        send(navigator.serviceWorker.controller || (reg && reg.active));
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  requestAutoUpdateCheck();
+
   if (isStandalone) return;
 
   var appName = ${appNameJson};

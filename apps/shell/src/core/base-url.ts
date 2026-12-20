@@ -1,8 +1,17 @@
 import { MORTIX_APP_ROUTE_PREFIX } from '@mortix/sdk'
 
+interface LocationLike {
+  pathname?: string
+  origin?: string
+}
+
+function getGlobalWindowLocation(): LocationLike | null {
+  const globalWindow = (globalThis as { window?: { location?: LocationLike } }).window
+  return globalWindow?.location ?? null
+}
+
 export function getMortixBasePath(pathname?: string): string {
-  const raw =
-    pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
+  const raw = pathname ?? getGlobalWindowLocation()?.pathname ?? '/'
   const stripped = raw.replace(/(?:\/(?:my|admin)(?:\/index\.html|\/)?|\/index\.html)$/, '')
   if (!stripped || stripped === '/') return '/'
   const withLeading = stripped.startsWith('/') ? stripped : `/${stripped}`
@@ -31,8 +40,7 @@ export function rebaseDeploymentUrl(
   options?: { origin?: string; basePath?: string },
 ): string | null {
   if (!rawUrl) return rawUrl ?? null
-  const origin =
-    options?.origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
+  const origin = options?.origin ?? getGlobalWindowLocation()?.origin ?? ''
   if (!origin || origin === 'null') return rawUrl
   let parsed: URL
   try {
