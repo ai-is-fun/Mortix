@@ -5,7 +5,6 @@ import {
   type InstalledAppRecord,
 } from '@mortix/sdk'
 import { isIframeApp } from '../core/app-mode.js'
-import { isBuiltinStoreAppUrl } from '../core/builtin-apps.js'
 import {
   checkAppUpdateForRecord,
   commitAppAssets,
@@ -60,29 +59,30 @@ function openMetaDb(): Promise<IDBDatabase> {
   })
 }
 
-async function readAutoUpdateSetting(appId: string): Promise<boolean | undefined> {
+async function isAutoUpdateEnabled(appId: string): Promise<boolean> {
   let db: IDBDatabase | null = null
   try {
     db = await openMetaDb()
-    if (!db.objectStoreNames.contains('settings')) return undefined
-    return await new Promise<boolean | undefined>((resolve) => {
+    if (!db.objectStoreNames.contains('settings')) return false
+    return await new Promise<boolean>((resolve) => {
       const tx = db!.transaction('settings', 'readonly')
-      let enabled: boolean | undefined
+      let enabled = false
       const req = tx.objectStore('settings').get(AUTO_UPDATE_APPS_KEY)
       req.onsuccess = () => {
         const record = req.result as { value?: unknown } | undefined
         const map = record?.value
-        if (map && typeof map === 'object' && !Array.isArray(map)) {
-          const value = (map as Record<string, unknown>)[appId]
-          if (typeof value === 'boolean') enabled = value
-        }
+        enabled =
+          Boolean(map) &&
+          typeof map === 'object' &&
+          !Array.isArray(map) &&
+          (map as Record<string, unknown>)[appId] === true
       }
       tx.oncomplete = () => resolve(enabled)
-      tx.onerror = () => resolve(undefined)
-      tx.onabort = () => resolve(undefined)
+      tx.onerror = () => resolve(false)
+      tx.onabort = () => resolve(false)
     })
   } catch {
-    return undefined
+    return false
   } finally {
     try {
       db?.close()
@@ -90,16 +90,6 @@ async function readAutoUpdateSetting(appId: string): Promise<boolean | undefined
       // ignore close errors
     }
   }
-}
-
-async function isAutoUpdateEnabled(
-  appId: string,
-  record: InstalledAppRecord,
-  context: AutoUpdateContext,
-): Promise<boolean> {
-  const explicit = await readAutoUpdateSetting(appId)
-  if (typeof explicit === 'boolean') return explicit
-  return isBuiltinStoreAppUrl(record.sourceUrl, context)
 }
 
 async function saveInstalledAppRecord(record: InstalledAppRecord): Promise<void> {
@@ -206,6 +196,10 @@ async function applyAppUpdate(
 }
 
 async function runAutoUpdate(appId: string, context: AutoUpdateContext): Promise<AutoUpdateOutcome> {
+  if (!(await isAutoUpdateEnabled(appId))) {
+    return { updated: false, appId, version: null }
+  }
+
   const lookup = await readInstalledAppWithRetry(appId)
   if (lookup.status !== 'found') {
     return { updated: false, appId, version: null }
@@ -218,10 +212,6 @@ async function runAutoUpdate(appId: string, context: AutoUpdateContext): Promise
     record.sourceUrl.startsWith('local-zip://') ||
     !record.sourceUrl
   ) {
-    return { updated: false, appId, version: null }
-  }
-
-  if (!(await isAutoUpdateEnabled(appId, record, context))) {
     return { updated: false, appId, version: null }
   }
 

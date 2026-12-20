@@ -17,7 +17,6 @@ import {
 } from './core/api.js'
 import { route, navigateTo } from './core/router.js'
 import { isIframeApp } from './core/app-mode.js'
-import { resolveAutoUpdateEnabled } from './core/builtin-apps.js'
 import {
   getAutoUpdateApps,
   listInstalledApps,
@@ -99,10 +98,6 @@ let autoUpdateCheckSeq = 0
 let lastAutoUpdateCheckAt = 0
 let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null
 const UPDATE_POLL_INTERVAL_MS = 5 * 60_000
-
-function isAppAutoUpdateEnabled(app: InstalledAppRecord): boolean {
-  return resolveAutoUpdateEnabled(app, autoUpdateApps.value)
-}
 
 const shellHeaderVisible = computed(() => hostMenuStatus.value === 'unsupported')
 
@@ -341,8 +336,9 @@ async function checkAllInstalledUpdates() {
     }
     availableUpdates.value = next
     for (const [id, result] of Object.entries(next)) {
+      if (!autoUpdateApps.value[id]) continue
       const app = appById.get(id)
-      if (app && isAppAutoUpdateEnabled(app)) void autoUpdateApp(app, result)
+      if (app) void autoUpdateApp(app, result)
     }
   } finally {
     if (seq === autoUpdateCheckSeq) {
@@ -388,7 +384,7 @@ async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResu
 }
 
 async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> {
-  if (!isAppAutoUpdateEnabled(app) || !canCheckAppUpdate(app)) return
+  if (!autoUpdateApps.value[app.id] || !canCheckAppUpdate(app)) return
   if (autoUpdatingIds.value.includes(app.id)) return
   await waitForShellUpdateCheck()
   if (isShellUpdatePending()) return
@@ -410,7 +406,7 @@ async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> 
       return
     }
     availableUpdates.value = { ...availableUpdates.value, [app.id]: result }
-    if (isAppAutoUpdateEnabled(app)) {
+    if (autoUpdateApps.value[app.id]) {
       await autoUpdateApp(app, result)
     }
   } catch {
