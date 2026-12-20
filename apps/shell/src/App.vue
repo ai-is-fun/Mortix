@@ -935,7 +935,7 @@ onBeforeUnmount(() => {
     :key="`${openedApp.id}:${openedApp.manifest.version}`"
     :ref="(el) => setViewportRef(openedApp, el)"
     :app="openedApp"
-    :all-apps="installedApps"
+    :all-apps="orderedApps"
     :active="activeApp?.id === openedApp.id"
     :shell-header-visible="shellHeaderVisible"
     :host-menu-request="activeApp?.id === openedApp.id ? hostMenuRequest : null"
