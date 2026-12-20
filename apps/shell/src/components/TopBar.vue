@@ -17,7 +17,6 @@ const props = defineProps<{
   authLoading: boolean
   checkingUpdates?: boolean
   updateCount?: number
-  editingLauncher?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,7 +26,6 @@ const emit = defineEmits<{
   (e: 'login'): void
   (e: 'logout'): void
   (e: 'checkUpdates'): void
-  (e: 'toggleEditLauncher'): void
 }>()
 
 const themeOptions: { value: ThemeMode; label: string }[] = [
@@ -127,11 +125,6 @@ function toggleAccountMenu() {
   }
   updateAccountMenuPosition()
   accountMenuOpen.value = true
-}
-
-function handleEditLauncher() {
-  accountMenuOpen.value = false
-  emit('toggleEditLauncher')
 }
 
 function openAdminCenter() {
@@ -355,15 +348,6 @@ onBeforeUnmount(() => {
           <strong>{{ userDisplayName }}</strong>
           <span>@{{ user.username }} · {{ roleLabel }}</span>
         </div>
-        <button
-          id="btn-account-edit-launcher"
-          type="button"
-          class="menu-item"
-          role="menuitem"
-          @click="handleEditLauncher"
-        >
-          {{ editingLauncher ? '完成编辑' : '编辑应用排序' }}
-        </button>
         <button
           v-if="user.role === 'admin'"
           id="btn-account-admin"

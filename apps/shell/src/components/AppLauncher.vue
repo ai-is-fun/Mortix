@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import draggable from 'vuedraggable/src/vuedraggable'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
@@ -11,7 +11,6 @@ const emptyLogoSrc = withBase('favicon.svg')
 
 const props = defineProps<{
   apps: InstalledAppRecord[]
-  editing?: boolean
   checkingAppId: string | null
   updateVersions?: Record<string, string>
   autoUpdateApps?: Record<string, boolean>
@@ -26,7 +25,6 @@ const emit = defineEmits<{
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'reorder', orderIds: string[]): void
   (e: 'openDiscover'): void
-  (e: 'doneEdit'): void
 }>()
 
 const query = ref('')
@@ -95,19 +93,17 @@ const menuAutoUpdateDisabled = computed(
 )
 
 function canDragNow(): boolean {
-  return (props.editing || !query.value.trim()) && props.apps.length > 1 && !contextMenu.value
+  return !query.value.trim() && props.apps.length > 1 && !contextMenu.value
 }
 
 let suppressClickUntil = 0
 
 function activateTile(app: InstalledAppRecord) {
-  if (props.editing) return
   if (Date.now() < suppressClickUntil) return
   emit('open', app)
 }
 
 function handleTileContextMenu(app: InstalledAppRecord, event: MouseEvent) {
-  if (props.editing) return
   if (Date.now() < ignoreTouchContextMenuUntil) return
   openContextMenu(app, event.clientX, event.clientY)
 }
@@ -244,7 +240,7 @@ const dragOptions = computed(() => ({
   ghostClass: 'tile-ghost',
   chosenClass: 'tile-chosen',
   dragClass: 'tile-drag',
-  delay: props.editing ? 0 : LONG_PRESS_DELAY_MS,
+  delay: LONG_PRESS_DELAY_MS,
   delayOnTouchOnly: true,
   supportPointer: false,
   touchStartThreshold: 8,
@@ -252,18 +248,6 @@ const dragOptions = computed(() => ({
   preventOnFilter: false,
   disabled: !canDragNow(),
 }))
-
-watch(
-  () => props.editing,
-  (editing) => {
-    if (editing) {
-      query.value = ''
-    }
-    closeContextMenu()
-    draggingId.value = null
-    suppressClickUntil = 0
-  },
-)
 
 function isTouchOriginalEvent(originalEvent?: Event): boolean {
   if (!originalEvent) return false
@@ -273,7 +257,7 @@ function isTouchOriginalEvent(originalEvent?: Event): boolean {
 }
 
 function handleDragChoose(event: { item?: HTMLElement; originalEvent?: Event }) {
-  if (props.editing || !event.item) return
+  if (!event.item) return
   if (!isTouchOriginalEvent(event.originalEvent)) return
   const app = props.apps.find((item) => item.id === event.item?.dataset.appId)
   if (!app) return
@@ -298,10 +282,6 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if (contextMenu.value) {
     closeContextMenu()
-    return
-  }
-  if (props.editing) {
-    emit('doneEdit')
   }
 }
 
@@ -326,47 +306,34 @@ onBeforeUnmount(() => {
 <template>
   <section class="launcher-section">
     <div class="launcher-controls">
-      <template v-if="editing">
-        <span class="launcher-edit-hint">拖动图标调整顺序</span>
-        <button
-          id="btn-done-edit-launcher"
-          type="button"
-          class="btn btn-sm btn-primary"
-          @click="emit('doneEdit')"
+      <input
+        v-if="apps.length >= 2"
+        id="input-search-installed"
+        v-model="query"
+        type="search"
+        class="input search-input"
+        placeholder="搜索应用..."
+      />
+      <button
+        id="btn-open-discover"
+        type="button"
+        class="btn btn-primary add-app-btn"
+        @click="emit('openDiscover')"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
         >
-          完成
-        </button>
-      </template>
-      <template v-else>
-        <input
-          v-if="apps.length >= 2"
-          id="input-search-installed"
-          v-model="query"
-          type="search"
-          class="input search-input"
-          placeholder="搜索应用..."
-        />
-        <button
-          id="btn-open-discover"
-          type="button"
-          class="btn btn-primary add-app-btn"
-          @click="emit('openDiscover')"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="15"
-            height="15"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.2"
-            stroke-linecap="round"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          添加应用
-        </button>
-      </template>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        添加应用
+      </button>
     </div>
 
     <div v-if="apps.length === 0" class="surface-card empty-state">
@@ -390,7 +357,7 @@ onBeforeUnmount(() => {
         item-key="id"
         tag="div"
         class="launcher-grid"
-        :class="{ 'is-dragging': draggingId, 'is-editing': editing }"
+        :class="{ 'is-dragging': draggingId }"
         v-bind="dragOptions"
         @choose="handleDragChoose"
         @start="handleDragStart"
@@ -401,7 +368,6 @@ onBeforeUnmount(() => {
             class="launcher-tile"
             draggable="false"
             :class="{
-              'is-editing': editing,
               'update-available': Boolean(updateVersions?.[app.id]),
               'menu-open': contextMenu?.appId === app.id,
             }"
@@ -409,7 +375,7 @@ onBeforeUnmount(() => {
             :data-launcher-app-id="app.id"
             role="button"
             tabindex="0"
-            :aria-label="editing ? `${app.manifest.name}，拖动可调整顺序` : `打开 ${app.manifest.name}`"
+            :aria-label="`打开 ${app.manifest.name}`"
             @click="activateTile(app)"
             @keydown.enter.prevent="activateTile(app)"
             @keydown.space.prevent="activateTile(app)"
@@ -451,7 +417,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </draggable>
-      <p v-if="apps.length > 1 && query.trim() && !editing" class="launcher-hint">
+      <p v-if="apps.length > 1 && query.trim()" class="launcher-hint">
         清除搜索后可拖拽调整图标顺序
       </p>
     </template>
@@ -575,12 +541,6 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 
-.launcher-edit-hint {
-  margin-right: auto;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
 .search-input {
   width: 200px;
   min-width: 0;
@@ -666,34 +626,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--border);
   transition: none;
   pointer-events: none;
-}
-
-.launcher-grid.is-editing .launcher-tile {
-  cursor: grab;
-  touch-action: none;
-  animation: launcher-jiggle 0.28s ease-in-out infinite alternate;
-}
-
-.launcher-grid.is-editing .launcher-tile:nth-child(even) {
-  animation-direction: alternate-reverse;
-}
-
-.launcher-grid.is-editing .launcher-tile.tile-ghost {
-  animation: none;
-  cursor: grabbing;
-}
-
-.launcher-grid.is-editing .tile-menu-btn {
-  display: none;
-}
-
-@keyframes launcher-jiggle {
-  from {
-    transform: rotate(-1.2deg);
-  }
-  to {
-    transform: rotate(1.2deg);
-  }
 }
 
 .tile-icon-wrap {
@@ -785,8 +717,7 @@ onBeforeUnmount(() => {
 
 @media (hover: none), (pointer: coarse) {
   .tile-menu-btn {
-    opacity: 1;
-    pointer-events: auto;
+    display: none;
   }
 }
 
@@ -838,7 +769,10 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 65;
-  background: transparent;
+  background: color-mix(in srgb, var(--bg-canvas) 32%, transparent);
+  backdrop-filter: blur(14px) saturate(125%);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+  animation: launcher-backdrop-in 180ms ease;
 }
 
 .launcher-menu {
@@ -849,10 +783,39 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.24), var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transform-origin: center;
+  animation: launcher-menu-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes launcher-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes launcher-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-menu-backdrop,
+  .launcher-menu {
+    animation: none;
+  }
 }
 
 .menu-app-head {
