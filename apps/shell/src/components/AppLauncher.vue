@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
           在容器内打开
         </button>
         <a
-          v-if="menuIsIframe && menuIframeUrl"
+          v-if="menuIsIframe && menuIframeUrl && !menuOpenInNewWindow"
           class="launcher-menu-item"
           role="menuitem"
           :href="menuIframeUrl"
