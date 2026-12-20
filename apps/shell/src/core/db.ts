@@ -205,7 +205,7 @@ export async function getAutoUpdateApps(): Promise<Record<string, boolean>> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const result: Record<string, boolean> = {}
   for (const [appId, enabled] of Object.entries(raw as Record<string, unknown>)) {
-    if (enabled === true) result[appId] = true
+    if (typeof enabled === 'boolean') result[appId] = enabled
   }
   return result
 }
@@ -215,12 +215,7 @@ export async function setAutoUpdateApp(
   enabled: boolean,
 ): Promise<Record<string, boolean>> {
   const current = await getAutoUpdateApps()
-  const next = { ...current }
-  if (enabled) {
-    next[appId] = true
-  } else {
-    delete next[appId]
-  }
+  const next = { ...current, [appId]: enabled }
   await setSetting(AUTO_UPDATE_APPS_KEY, next)
   return next
 }

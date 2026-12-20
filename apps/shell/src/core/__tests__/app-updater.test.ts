@@ -240,7 +240,9 @@ describe('SW standalone app auto-updater', () => {
   })
 
   it('does nothing when auto-update is not enabled for the app', async () => {
-    const record = makeRecord()
+    const record = makeRecord({
+      sourceUrl: 'https://cdn.example.com/apps/quick-notes/mortix-manifest.json',
+    })
     const { indexedDBMock, apps } = createFakeIndexedDb({
       settings: { autoUpdateApps: {} },
       apps: { 'quick-notes': record },
@@ -290,6 +292,72 @@ describe('SW standalone app auto-updater', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(cache.put).not.toHaveBeenCalled()
     expect(apps['quick-notes']?.updatedAt).toBe(1500)
+  })
+
+  it('auto-updates built-in store apps by default even without an explicit toggle', async () => {
+    const record = makeRecord({
+      sourceUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
+      sourceType: 'manifest',
+    })
+    const { indexedDBMock, apps } = createFakeIndexedDb({
+      settings: { autoUpdateApps: {} },
+      apps: { 'quick-notes': record },
+    })
+    vi.stubGlobal('indexedDB', indexedDBMock)
+    const { cache, store } = makeInMemoryCache({
+      '/p/quick-notes/index.html': '<html>v0.1.0</html>',
+      '/p/quick-notes/assets/old-a.js': '// old',
+      '/p/quick-notes/icons/icon-192.png': 'png',
+    })
+    vi.stubGlobal('caches', { open: vi.fn(async () => cache) })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('mortix-manifest.json')) {
+        return new Response(JSON.stringify(v2Manifest), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(`// ${url}`, {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const outcome = await autoUpdateAppIfEnabled('quick-notes', {
+      origin: 'https://mortix.example.com',
+      basePath: '/',
+    })
+
+    expect(outcome).toEqual({ updated: true, appId: 'quick-notes', version: '0.2.0' })
+    expect(apps['quick-notes']?.manifest.version).toBe('0.2.0')
+    expect(store.has('/p/quick-notes/assets/new-b.js')).toBe(true)
+    expect(store.has('/p/quick-notes/assets/old-a.js')).toBe(false)
+  })
+
+  it('respects an explicit opt-out for built-in store apps', async () => {
+    const record = makeRecord({
+      sourceUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
+    })
+    const { indexedDBMock, apps } = createFakeIndexedDb({
+      settings: { autoUpdateApps: { 'quick-notes': false } },
+      apps: { 'quick-notes': record },
+    })
+    vi.stubGlobal('indexedDB', indexedDBMock)
+    const { cache } = makeInMemoryCache({})
+    vi.stubGlobal('caches', { open: vi.fn(async () => cache) })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const outcome = await autoUpdateAppIfEnabled('quick-notes', {
+      origin: 'https://mortix.example.com',
+      basePath: '/',
+    })
+
+    expect(outcome).toEqual({ updated: false, appId: 'quick-notes', version: null })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(apps['quick-notes']?.manifest.version).toBe('0.1.0')
   })
 
   it('updates remote ZIP apps when opened from the standalone page', async () => {

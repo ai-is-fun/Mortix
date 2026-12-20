@@ -15,6 +15,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const RESUME_UPDATE_CHECK_COOLDOWN_MS = 5_000
+const SHELL_PERIODIC_UPDATE_CHECK_MS = 5 * 60_000
 
 export const SHELL_APP_VERSION =
   typeof __MORTIX_APP_VERSION__ === 'string' ? __MORTIX_APP_VERSION__ : '0.0.0'
@@ -303,6 +304,11 @@ export async function initPwa(): Promise<void> {
         markShellUpdateReady()
       }
     })()
+
+    setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      scheduleResumeUpdateCheck()
+    }, SHELL_PERIODIC_UPDATE_CHECK_MS)
 
     await swInitPromise
   } else {

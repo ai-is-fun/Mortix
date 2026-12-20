@@ -6,6 +6,7 @@ import {
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { autoUpdateAppIfEnabled } from './app-updater.js'
 import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
+import { shouldBypassShellResourceCache } from './cache-policy.js'
 import {
   buildAppWebManifest,
   buildPwaHelperScript,
@@ -374,8 +375,17 @@ async function handleShellRequest(
   }
 
   // 内置示例应用商店静态资源（/store/*）：缓存优先 + 后台更新
+  // 版本更新检查会携带 cache: 'no-store'，必须绕过离线缓存直接取网络最新包
   if (relPath.startsWith('store/')) {
     const cacheUrl = scopeResolve(relPath)
+    if (shouldBypassShellResourceCache(request)) {
+      const networkRes = await fetch(request)
+      if (networkRes.ok) {
+        const clean = await toCleanResponse(networkRes.clone())
+        await cache.put(cacheUrl, clean)
+      }
+      return networkRes
+    }
     const cached = await cache.match(cacheUrl)
     if (cached) {
       onBackgroundTask?.(revalidateShellResource(cache, relPath, request))

@@ -313,7 +313,7 @@ function builtinEntryToCloudApp(entry: RegistryAppEntry): CloudApp {
 async function reloadBuiltinApps() {
   try {
     const url = new URL(withBase('store/registry.json'), window.location.origin).toString()
-    const res = await fetch(url)
+    const res = await fetch(url, { cache: 'no-store' })
     if (!res.ok) return
     const raw = (await res.json()) as unknown
     const index = validateRegistryIndex(raw, url)

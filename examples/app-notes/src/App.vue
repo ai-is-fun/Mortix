@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createMortixApp, type ResolvedTheme } from '@mortix/sdk'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import {
+  createMortixApp,
+  type MortixAccount,
+  type MortixSyncChangeEnvelope,
+  type MortixSyncConflictRecord,
+  type ResolvedTheme,
+} from '@mortix/sdk'
 
 interface NoteItem {
   id: string
@@ -9,6 +15,10 @@ interface NoteItem {
   pinned: boolean
   updatedAt: number
 }
+
+const NOTES_COLLECTION = 'notes'
+const NOTES_STORAGE_KEY = 'notes'
+const NOTES_SYNC_META_KEY = 'notes-sync-meta'
 
 const mortix = createMortixApp({ appId: 'quick-notes' })
 const appVersion = __APP_VERSION__
@@ -21,9 +31,28 @@ const mobileView = ref<'list' | 'editor'>('list')
 const searchQuery = ref('')
 const saveStatus = ref<'idle' | 'saving' | 'saved'>('idle')
 const loaded = ref(false)
+const showConflictModal = ref(false)
+const resolvingConflictId = ref<string | null>(null)
+
+const syncState = reactive({
+  supported: true,
+  loggedIn: false,
+  user: null as MortixAccount | null,
+  pendingCount: 0,
+  conflicts: [] as MortixSyncConflictRecord[],
+  syncing: false,
+  checked: false,
+  lastError: '',
+})
+const syncMeta = reactive({
+  seeded: false,
+  lastSyncAt: '',
+})
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let syncTimer: ReturnType<typeof setTimeout> | null = null
 let unsubscribeTheme: (() => void) | null = null
+let writeChain: Promise<void> = Promise.resolve()
 const dirtyNoteIds = new Set<string>()
 
 const sortedNotes = computed(() => {
@@ -52,10 +81,102 @@ function applyTheme(next: ResolvedTheme) {
   document.documentElement.dataset.theme = next
 }
 
+function cloneNote(note: NoteItem): NoteItem {
+  return {
+    id: note.id,
+    title: note.title,
+    content: note.content,
+    pinned: Boolean(note.pinned),
+    updatedAt: Number.isFinite(note.updatedAt) ? note.updatedAt : Date.now(),
+  }
+}
+
+function normalizeNote(
+  candidate: unknown,
+  fallback: { id: string; updatedAt?: number },
+): NoteItem | null {
+  if (!candidate || typeof candidate !== 'object') return null
+  const raw = candidate as Record<string, unknown>
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : fallback.id
+  if (!id) return null
+  return {
+    id,
+    title: typeof raw.title === 'string' ? raw.title : '未命名笔记',
+    content: typeof raw.content === 'string' ? raw.content : '',
+    pinned: Boolean(raw.pinned),
+    updatedAt:
+      typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+        ? raw.updatedAt
+        : (fallback.updatedAt ?? Date.now()),
+  }
+}
+
+async function saveLocalNotes() {
+  await mortix.storage.set(NOTES_STORAGE_KEY, notes.value.map(cloneNote))
+}
+
+async function persistSyncMeta() {
+  try {
+    await mortix.storage.set(NOTES_SYNC_META_KEY, {
+      seeded: syncMeta.seeded,
+      lastSyncAt: syncMeta.lastSyncAt,
+    })
+  } catch {
+    // 同步元数据仅用于本地优化，写入失败不影响业务
+  }
+}
+
+function scheduleNativeSync(delay = 700) {
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    void syncInBackground()
+  }, delay)
+}
+
+function enqueueNativeWrite(task: () => Promise<void>) {
+  writeChain = writeChain
+    .then(task)
+    .then(() => refreshSyncState())
+    .catch((error) => {
+      console.warn('[sync] 写入同步队列失败：', error)
+    })
+  scheduleNativeSync()
+}
+
+async function resolveLocalConflictsFor(recordIds: Set<string>) {
+  if (recordIds.size === 0) return
+  const conflicts = await mortix.sync.getConflicts()
+  for (const conflict of conflicts) {
+    if (recordIds.has(conflict.recordId)) {
+      await mortix.sync.resolveConflict(conflict.id, 'keep-local')
+    }
+  }
+}
+
+function queueNoteUpsert(note: NoteItem) {
+  const snapshot = cloneNote(note)
+  enqueueNativeWrite(async () => {
+    await resolveLocalConflictsFor(new Set([snapshot.id]))
+    await mortix.sync.upsert(NOTES_COLLECTION, snapshot.id, snapshot)
+  })
+}
+
+function queueNoteDeletes(recordIds: string[]) {
+  if (recordIds.length === 0) return
+  const ids = [...recordIds]
+  enqueueNativeWrite(async () => {
+    await resolveLocalConflictsFor(new Set(ids))
+    for (const id of ids) {
+      await mortix.sync.delete(NOTES_COLLECTION, id)
+    }
+  })
+}
+
 async function persistNotes() {
   if (!loaded.value) return
   saveStatus.value = 'saving'
-  await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
+  await saveLocalNotes()
   saveStatus.value = 'saved'
 
   if (dirtyNoteIds.size > 0) {
@@ -63,14 +184,8 @@ async function persistNotes() {
     dirtyNoteIds.clear()
     for (const id of ids) {
       const note = notes.value.find((item) => item.id === id)
-      if (!note) continue
-      try {
-        await mortix.sync.upsert('notes', note.id, { ...note })
-      } catch {
-        // 同步队列失败不影响本地笔记保存
-      }
+      if (note) queueNoteUpsert(note)
     }
-    void mortix.sync.flush().catch(() => undefined)
   }
 }
 
@@ -136,47 +251,354 @@ function deleteNote(noteId: string) {
     activeId.value = sortedNotes.value[0]?.id ?? null
   }
   mobileView.value = 'list'
-  void mortix.sync
-    .delete('notes', noteId)
-    .then(() => mortix.sync.flush())
-    .catch(() => undefined)
+  queueNoteDeletes([noteId])
   void persistNotes()
   void mortix.notify(`已删除「${removed?.title || '笔记'}」`, 'info')
 }
 
-async function syncFromServer() {
+async function refreshSyncState() {
   try {
-    await mortix.sync.flush()
-    const result = await mortix.sync.pull()
-    if (!result.loggedIn || result.changes.length === 0) return
-    for (const change of result.changes) {
-      if (change.op === 'delete') {
-        notes.value = notes.value.filter((item) => item.id !== change.recordId)
-        continue
-      }
-      const payload = (change.payload ?? {}) as Partial<NoteItem>
-      const nextNote: NoteItem = {
-        id: change.recordId,
-        title: typeof payload.title === 'string' ? payload.title : '未命名笔记',
-        content: typeof payload.content === 'string' ? payload.content : '',
-        pinned: Boolean(payload.pinned),
-        updatedAt: typeof payload.updatedAt === 'number' ? payload.updatedAt : change.updatedAt,
-      }
-      const idx = notes.value.findIndex((item) => item.id === nextNote.id)
-      if (idx >= 0) {
-        notes.value[idx] = nextNote
-      } else {
-        notes.value.push(nextNote)
-      }
-    }
-    await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
-    if (!activeNote.value) {
-      activeId.value = sortedNotes.value[0]?.id ?? null
-    }
-  } catch {
-    // 未登录或离线时忽略同步错误，本地使用不受影响
+    const [status, pendingCount, conflicts] = await Promise.all([
+      mortix.sync.status(),
+      mortix.sync.getPendingCount(),
+      mortix.sync.getConflicts(),
+    ])
+    syncState.loggedIn = Boolean(status.loggedIn)
+    syncState.user = status.user
+    syncState.pendingCount = pendingCount
+    syncState.conflicts = conflicts
+    syncState.supported = true
+  } catch (error) {
+    console.warn('[sync] 获取同步状态失败：', error)
+  } finally {
+    syncState.checked = true
   }
 }
+
+function applyRemoteNoteChanges(
+  changes: MortixSyncChangeEnvelope[],
+  blockedIds: Set<string>,
+): { applied: number; toUpload: NoteItem[]; mutated: boolean } {
+  const noteMap = new Map(notes.value.map((note) => [note.id, note]))
+  const remoteState = new Map<string, NoteItem | null>()
+
+  for (const change of changes) {
+    if (change.collection !== NOTES_COLLECTION) continue
+    if (change.op === 'delete') {
+      remoteState.set(change.recordId, null)
+      continue
+    }
+    const payload =
+      change.payload && typeof change.payload === 'object'
+        ? { ...(change.payload as Record<string, unknown>), id: change.recordId }
+        : { id: change.recordId }
+    const remote = normalizeNote(payload, {
+      id: change.recordId,
+      updatedAt: change.updatedAt,
+    })
+    if (remote) remoteState.set(change.recordId, remote)
+  }
+
+  let applied = 0
+  let mutated = false
+  const toUpload: NoteItem[] = []
+
+  for (const [recordId, remote] of remoteState) {
+    if (blockedIds.has(recordId)) continue
+    const local = noteMap.get(recordId)
+    if (remote === null) {
+      if (local) {
+        noteMap.delete(recordId)
+        mutated = true
+        applied += 1
+      }
+      continue
+    }
+    if (!local) {
+      noteMap.set(recordId, remote)
+      mutated = true
+      applied += 1
+      continue
+    }
+    if (local.updatedAt > remote.updatedAt) {
+      toUpload.push(cloneNote(local))
+      continue
+    }
+    if (
+      local.title !== remote.title ||
+      local.content !== remote.content ||
+      local.pinned !== remote.pinned ||
+      local.updatedAt !== remote.updatedAt
+    ) {
+      noteMap.set(recordId, remote)
+      mutated = true
+      applied += 1
+    }
+  }
+
+  if (!syncMeta.seeded) {
+    for (const [recordId, local] of noteMap) {
+      if (!remoteState.has(recordId) && !blockedIds.has(recordId)) {
+        toUpload.push(cloneNote(local))
+      }
+    }
+  }
+
+  if (mutated) {
+    notes.value = Array.from(noteMap.values())
+  }
+
+  return { applied, toUpload, mutated }
+}
+
+function syncConflictLocalNote(conflict: MortixSyncConflictRecord): NoteItem | null {
+  if (conflict.local.op === 'delete') return null
+  return normalizeNote(conflict.local.payload, { id: conflict.recordId })
+}
+
+function syncConflictServerNote(conflict: MortixSyncConflictRecord): NoteItem | null {
+  if (conflict.server.deleted) return null
+  return normalizeNote(conflict.server.payload, {
+    id: conflict.recordId,
+    updatedAt: conflict.server.updatedAt,
+  })
+}
+
+function syncConflictTitle(conflict: MortixSyncConflictRecord): string {
+  return (
+    syncConflictLocalNote(conflict)?.title ||
+    syncConflictServerNote(conflict)?.title ||
+    '未命名笔记'
+  )
+}
+
+async function syncNative(silent: boolean): Promise<boolean> {
+  if (syncState.syncing) {
+    if (!silent) await mortix.notify('正在同步中，请稍候...', 'info')
+    return false
+  }
+
+  syncState.syncing = true
+  syncState.lastError = ''
+
+  try {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    if (loaded.value) await persistNotes()
+    if (syncTimer) {
+      clearTimeout(syncTimer)
+      syncTimer = null
+    }
+    await writeChain
+
+    const status = await mortix.sync.status()
+    syncState.loggedIn = Boolean(status.loggedIn)
+    syncState.user = status.user
+    syncState.checked = true
+    if (!status.loggedIn) {
+      if (!silent) await mortix.notify('请先在 Mortix 右上角登录账号后再同步', 'warning')
+      return false
+    }
+
+    const flush = await mortix.sync.flush()
+    if (!flush.loggedIn) {
+      syncState.loggedIn = false
+      syncState.user = null
+      if (!silent) await mortix.notify('登录状态已失效，请重新登录', 'warning')
+      return false
+    }
+    if (!flush.ok) {
+      const message = flush.error || '推送同步数据失败'
+      syncState.lastError = message
+      if (!silent) await mortix.notify(message, 'error')
+      return false
+    }
+
+    let pushed = flush.acceptedEventIds?.length ?? 0
+    syncState.pendingCount = flush.remaining
+    let conflicts = await mortix.sync.getConflicts()
+    const blockedIds = new Set(conflicts.map((item) => item.recordId))
+
+    const collectedChanges: MortixSyncChangeEnvelope[] = []
+    let hasMore = true
+    let pages = 0
+    while (hasMore && pages < 100) {
+      const pullResult = await mortix.sync.pull({
+        collection: NOTES_COLLECTION,
+        limit: 200,
+      })
+      if (!pullResult.loggedIn) {
+        syncState.loggedIn = false
+        syncState.user = null
+        if (!silent) await mortix.notify('登录状态已失效，请重新登录', 'warning')
+        return false
+      }
+      collectedChanges.push(...pullResult.changes)
+      hasMore = pullResult.hasMore
+      pages += 1
+    }
+
+    const applied = applyRemoteNoteChanges(collectedChanges, blockedIds)
+    if (applied.mutated) {
+      await saveLocalNotes()
+      saveStatus.value = 'saved'
+      if (!activeId.value || !notes.value.some((note) => note.id === activeId.value)) {
+        activeId.value = sortedNotes.value[0]?.id ?? null
+      }
+    }
+
+    let uploadError = ''
+    if (applied.toUpload.length > 0) {
+      for (const note of applied.toUpload) {
+        await mortix.sync.upsert(NOTES_COLLECTION, note.id, note)
+      }
+      const uploadResult = await mortix.sync.flush()
+      if (!uploadResult.loggedIn) {
+        syncState.loggedIn = false
+        syncState.user = null
+        if (!silent) await mortix.notify('登录状态已失效，请重新登录', 'warning')
+        return false
+      }
+      pushed += uploadResult.acceptedEventIds?.length ?? 0
+      syncState.pendingCount = uploadResult.remaining
+      if (!uploadResult.ok) {
+        const message = uploadResult.error || '上传本地变更失败'
+        if (silent) {
+          uploadError = message
+        } else {
+          syncState.lastError = message
+          await mortix.notify(message, 'error')
+          return false
+        }
+      }
+      conflicts = await mortix.sync.getConflicts()
+    }
+
+    if (!syncMeta.seeded) {
+      syncMeta.seeded = true
+    }
+    syncMeta.lastSyncAt = new Date().toISOString()
+    await persistSyncMeta()
+
+    syncState.conflicts = conflicts
+    syncState.pendingCount = await mortix.sync
+      .getPendingCount()
+      .catch(() => syncState.pendingCount)
+    syncState.lastError = uploadError
+
+    if (!silent) {
+      if (uploadError) {
+        await mortix.notify(uploadError, 'warning')
+      } else if (conflicts.length > 0) {
+        await mortix.notify(`同步完成，但有 ${conflicts.length} 条笔记冲突待处理`, 'warning')
+      } else if (pushed > 0 && applied.applied > 0) {
+        await mortix.notify(`同步完成：上传 ${pushed} 条，拉取 ${applied.applied} 条`, 'success')
+      } else if (pushed > 0) {
+        await mortix.notify(`已上传 ${pushed} 条本地变更`, 'success')
+      } else if (applied.applied > 0) {
+        await mortix.notify(`已拉取 ${applied.applied} 条云端笔记`, 'success')
+      } else {
+        await mortix.notify('已是最新，无需同步', 'info')
+      }
+    }
+    return true
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    syncState.lastError = message
+    if (!silent) await mortix.notify(`同步失败：${message}`, 'error')
+    return false
+  } finally {
+    syncState.syncing = false
+    syncState.checked = true
+  }
+}
+
+async function syncInBackground() {
+  if (syncState.syncing) {
+    scheduleNativeSync(1200)
+    return
+  }
+  try {
+    await syncNative(true)
+  } catch (error) {
+    console.warn('[sync] 后台同步失败：', error)
+  }
+}
+
+async function syncNow() {
+  return syncNative(false)
+}
+
+async function handleSyncClick() {
+  if (syncState.syncing) return
+  if (!syncState.checked) await refreshSyncState()
+  await syncNow()
+}
+
+async function resolveSyncConflict(
+  conflict: MortixSyncConflictRecord,
+  resolution: 'keep-local' | 'keep-server',
+) {
+  if (resolvingConflictId.value) return
+  resolvingConflictId.value = conflict.id
+  try {
+    await writeChain
+    if (resolution === 'keep-server') {
+      const noteMap = new Map(notes.value.map((note) => [note.id, note]))
+      if (conflict.server.deleted) {
+        noteMap.delete(conflict.recordId)
+      } else {
+        const serverNote = syncConflictServerNote(conflict)
+        if (serverNote) noteMap.set(conflict.recordId, serverNote)
+      }
+      notes.value = Array.from(noteMap.values())
+      await saveLocalNotes()
+      saveStatus.value = 'saved'
+      if (!activeId.value || !notes.value.some((note) => note.id === activeId.value)) {
+        activeId.value = sortedNotes.value[0]?.id ?? null
+      }
+      await mortix.sync.resolveConflict(conflict.id, 'keep-server')
+    } else {
+      await mortix.sync.resolveConflict(conflict.id, 'keep-local')
+      const flush = await mortix.sync.flush()
+      if (!flush.loggedIn) {
+        await mortix.notify('登录状态已失效，请重新登录', 'warning')
+        return
+      }
+      if (!flush.ok) {
+        await mortix.notify(flush.error || '上传本地版本失败', 'error')
+        return
+      }
+    }
+    await refreshSyncState()
+    if (syncState.conflicts.length === 0) {
+      showConflictModal.value = false
+    }
+    await mortix.notify(
+      resolution === 'keep-server' ? '已使用云端版本' : '已保留本地版本',
+      'success',
+    )
+  } catch (error) {
+    await mortix.notify(
+      `处理冲突失败：${error instanceof Error ? error.message : String(error)}`,
+      'error',
+    )
+  } finally {
+    resolvingConflictId.value = null
+  }
+}
+
+const syncStatusText = computed(() => {
+  if (syncState.syncing) return '正在同步...'
+  if (!syncState.checked) return '正在检查同步状态...'
+  if (!syncState.loggedIn) return '未登录，登录后可同步'
+  if (syncState.conflicts.length > 0) return `${syncState.conflicts.length} 条冲突待处理`
+  if (syncState.pendingCount > 0) return `待同步 ${syncState.pendingCount} 条`
+  if (syncMeta.lastSyncAt) return `上次同步 ${formatTime(new Date(syncMeta.lastSyncAt).getTime())}`
+  return '已连接'
+})
 
 function exportMarkdown() {
   if (!activeNote.value) return
@@ -260,14 +682,35 @@ function handleHostMenuClick(ev: MouseEvent) {
   mortix.hostMenu.open(hostMenuAnchor(ev.currentTarget))
 }
 
+function handleOnlineSync() {
+  void refreshSyncState()
+  void syncInBackground()
+}
+
 onMounted(async () => {
   void initHostMenu()
   applyTheme(await mortix.theme.get())
   unsubscribeTheme = mortix.theme.onChange(applyTheme)
 
-  const stored = await mortix.storage.get<NoteItem[]>('notes')
+  try {
+    const storedSyncMeta = await mortix.storage.get<{
+      seeded?: unknown
+      lastSyncAt?: unknown
+    }>(NOTES_SYNC_META_KEY)
+    if (storedSyncMeta && typeof storedSyncMeta === 'object') {
+      syncMeta.seeded = storedSyncMeta.seeded === true
+      syncMeta.lastSyncAt =
+        typeof storedSyncMeta.lastSyncAt === 'string' ? storedSyncMeta.lastSyncAt : ''
+    }
+  } catch {
+    // ignore corrupted sync metadata
+  }
+
+  const stored = await mortix.storage.get<unknown>(NOTES_STORAGE_KEY)
   if (Array.isArray(stored)) {
     notes.value = stored
+      .map((item) => normalizeNote(item, { id: '' }))
+      .filter((note): note is NoteItem => note !== null)
   } else {
     notes.value = [
       {
@@ -279,13 +722,18 @@ onMounted(async () => {
         updatedAt: Date.now(),
       },
     ]
-    await mortix.storage.set('notes', notes.value.map((n) => ({ ...n })))
+    await saveLocalNotes()
   }
 
   loaded.value = true
   saveStatus.value = 'saved'
   activeId.value = sortedNotes.value[0]?.id ?? null
-  void syncFromServer()
+  void refreshSyncState()
+  void syncInBackground()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnlineSync)
+    window.addEventListener('focus', handleOnlineSync)
+  }
 })
 
 watch(
@@ -305,7 +753,12 @@ watch(activeNote, (note) => {
 
 onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer)
+  if (syncTimer) clearTimeout(syncTimer)
   unsubscribeTheme?.()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('online', handleOnlineSync)
+    window.removeEventListener('focus', handleOnlineSync)
+  }
 })
 </script>
 
@@ -340,6 +793,39 @@ onBeforeUnmount(() => {
             + 新建
           </button>
         </div>
+      </div>
+
+      <div class="sync-bar">
+        <button
+          id="btn-sync-notes"
+          type="button"
+          class="sync-btn"
+          :class="{ syncing: syncState.syncing }"
+          :disabled="syncState.syncing"
+          :title="
+            syncState.lastError
+              ? `同步失败：${syncState.lastError}`
+              : syncState.loggedIn
+                ? `已登录${syncState.user?.displayName || syncState.user?.username ? `：${syncState.user?.displayName || syncState.user?.username}` : ''}`
+                : '登录 Mortix 账号后可跨设备同步'
+          "
+          @click="handleSyncClick"
+        >
+          <span class="sync-icon" aria-hidden="true">↻</span>
+          <span>{{ syncState.syncing ? '同步中...' : '同步' }}</span>
+        </button>
+        <span class="sync-status" :class="{ error: Boolean(syncState.lastError) }">
+          {{ syncStatusText }}
+        </span>
+        <button
+          v-if="syncState.conflicts.length > 0"
+          id="btn-sync-conflicts"
+          type="button"
+          class="conflict-btn"
+          @click="showConflictModal = true"
+        >
+          处理冲突
+        </button>
       </div>
 
       <div class="search-wrap">
@@ -391,6 +877,15 @@ onBeforeUnmount(() => {
             {{ saveStatus === 'saving' ? '正在保存...' : '已保存' }} · {{ charCount }} 字
           </span>
           <div class="toolbar-actions">
+            <button
+              id="btn-sync-notes-mobile"
+              type="button"
+              class="btn-ghost toolbar-sync-btn"
+              :disabled="syncState.syncing"
+              @click="handleSyncClick"
+            >
+              {{ syncState.syncing ? '同步中...' : '同步' }}
+            </button>
             <button
               id="btn-pin-note"
               type="button"
@@ -457,6 +952,77 @@ onBeforeUnmount(() => {
         <button type="button" class="btn-primary" @click="createNote">创建第一篇笔记</button>
       </div>
     </main>
+
+    <div
+      v-if="showConflictModal"
+      class="conflict-modal-backdrop"
+      @click.self="showConflictModal = false"
+    >
+      <div class="conflict-modal" role="dialog" aria-modal="true" aria-label="同步冲突处理">
+        <div class="conflict-modal-head">
+          <div>
+            <h3>同步冲突</h3>
+            <p>以下笔记在本地和云端都有修改，请选择保留哪一版。</p>
+          </div>
+          <button
+            type="button"
+            class="btn-ghost"
+            @click="showConflictModal = false"
+          >
+            关闭
+          </button>
+        </div>
+        <div class="conflict-list">
+          <div
+            v-for="conflict in syncState.conflicts"
+            :key="conflict.id"
+            class="conflict-item"
+          >
+            <div class="conflict-title">{{ syncConflictTitle(conflict) }}</div>
+            <div class="conflict-columns">
+              <div class="conflict-side">
+                <span class="conflict-label">本地版本</span>
+                <p class="conflict-preview">
+                  {{
+                    syncConflictLocalNote(conflict)
+                      ? formatPreview(syncConflictLocalNote(conflict)?.content || '')
+                      : '本地已删除'
+                  }}
+                </p>
+              </div>
+              <div class="conflict-side">
+                <span class="conflict-label">云端版本</span>
+                <p class="conflict-preview">
+                  {{
+                    syncConflictServerNote(conflict)
+                      ? formatPreview(syncConflictServerNote(conflict)?.content || '')
+                      : '云端已删除'
+                  }}
+                </p>
+              </div>
+            </div>
+            <div class="conflict-actions">
+              <button
+                type="button"
+                class="btn-ghost"
+                :disabled="resolvingConflictId === conflict.id"
+                @click="resolveSyncConflict(conflict, 'keep-local')"
+              >
+                保留本地
+              </button>
+              <button
+                type="button"
+                class="btn-ghost danger"
+                :disabled="resolvingConflictId === conflict.id"
+                @click="resolveSyncConflict(conflict, 'keep-server')"
+              >
+                使用云端
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -628,6 +1194,193 @@ button {
 
 .search-wrap {
   padding: 0 14px 10px;
+}
+
+.sync-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 10px;
+  min-width: 0;
+}
+
+.sync-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--n-border);
+  background: var(--n-surface);
+  color: var(--n-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sync-btn:hover:not(:disabled) {
+  background: var(--n-hover);
+  border-color: var(--n-accent);
+}
+
+.sync-btn:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.sync-icon {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.sync-btn.syncing .sync-icon {
+  animation: sync-spin 0.9s linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sync-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--n-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-status.error {
+  color: var(--n-danger);
+}
+
+.conflict-btn {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--n-danger);
+  background: transparent;
+  color: var(--n-danger);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.conflict-btn:hover {
+  background: var(--n-danger);
+  color: #fff;
+}
+
+.toolbar-sync-btn {
+  display: none;
+  align-items: center;
+}
+
+.conflict-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.conflict-modal {
+  width: min(560px, 100%);
+  max-height: min(70vh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--n-border);
+  background: var(--n-surface);
+  color: var(--n-text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.conflict-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.conflict-modal-head h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.conflict-modal-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--n-muted);
+  line-height: 1.5;
+}
+
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.conflict-item {
+  border: 1px solid var(--n-border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--n-bg);
+}
+
+.conflict-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.conflict-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.conflict-side {
+  min-width: 0;
+}
+
+.conflict-label {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--n-muted);
+}
+
+.conflict-preview {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--n-text);
+  overflow-wrap: anywhere;
+}
+
+.conflict-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .search-input {
@@ -864,8 +1617,18 @@ button {
     padding: calc(12px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
   }
 
+  .search-wrap,
+  .sync-bar {
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+  }
+
   .search-wrap {
-    padding: 0 max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+    padding-bottom: 10px;
+  }
+
+  .sync-bar {
+    padding-bottom: 10px;
   }
 
   .search-input {
@@ -893,6 +1656,10 @@ button {
   }
 
   .editor-host-menu-btn {
+    display: inline-flex;
+  }
+
+  .toolbar-sync-btn {
     display: inline-flex;
   }
 

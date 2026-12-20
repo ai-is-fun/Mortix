@@ -255,6 +255,7 @@ export function buildPwaHelperScript(
   var SHELL_RELOAD_GUARD_MS = 5000;
   var SHELL_RELOAD_GUARD_KEY = 'mortix:shell-auto-reload-ts';
   var SHELL_UPDATE_CHECK_COOLDOWN_MS = 5000;
+  var SHELL_UPDATE_POLL_INTERVAL_MS = 300000;
   try {
     if (window.sessionStorage) sessionStorage.removeItem('mortix:sw-recover:' + appId);
   } catch (e) {}
@@ -579,6 +580,10 @@ export function buildPwaHelperScript(
         if (document.visibilityState === 'visible') checkShellUpdate();
       });
     }
+    setInterval(function () {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      checkShellUpdate();
+    }, SHELL_UPDATE_POLL_INTERVAL_MS);
   } else {
     if (shellRegistrationResolve) shellRegistrationResolve(null);
   }

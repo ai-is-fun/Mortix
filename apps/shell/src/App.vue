@@ -17,6 +17,7 @@ import {
 } from './core/api.js'
 import { route, navigateTo } from './core/router.js'
 import { isIframeApp } from './core/app-mode.js'
+import { resolveAutoUpdateEnabled } from './core/builtin-apps.js'
 import {
   getAutoUpdateApps,
   listInstalledApps,
@@ -95,6 +96,13 @@ const autoUpdateApps = ref<Record<string, boolean>>({})
 const autoUpdatingIds = ref<string[]>([])
 const autoUpdateCheckInFlight = new Set<string>()
 let autoUpdateCheckSeq = 0
+let lastAutoUpdateCheckAt = 0
+let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null
+const UPDATE_POLL_INTERVAL_MS = 5 * 60_000
+
+function isAppAutoUpdateEnabled(app: InstalledAppRecord): boolean {
+  return resolveAutoUpdateEnabled(app, autoUpdateApps.value)
+}
 
 const shellHeaderVisible = computed(() => hostMenuStatus.value === 'unsupported')
 
@@ -302,7 +310,9 @@ async function checkAllInstalledUpdates() {
   if (route.value !== 'my' || myTab.value !== 'launcher') return
   await waitForShellUpdateCheck()
   if (route.value !== 'my' || myTab.value !== 'launcher' || isShellUpdatePending()) return
+  if (autoCheckingUpdates.value) return
   const candidates = installedApps.value.filter(canCheckAppUpdate)
+  lastAutoUpdateCheckAt = Date.now()
   const seq = ++autoUpdateCheckSeq
   if (candidates.length === 0) {
     availableUpdates.value = {}
@@ -331,9 +341,8 @@ async function checkAllInstalledUpdates() {
     }
     availableUpdates.value = next
     for (const [id, result] of Object.entries(next)) {
-      if (!autoUpdateApps.value[id]) continue
       const app = appById.get(id)
-      if (app) void autoUpdateApp(app, result)
+      if (app && isAppAutoUpdateEnabled(app)) void autoUpdateApp(app, result)
     }
   } finally {
     if (seq === autoUpdateCheckSeq) {
@@ -379,7 +388,7 @@ async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResu
 }
 
 async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> {
-  if (!autoUpdateApps.value[app.id] || !canCheckAppUpdate(app)) return
+  if (!isAppAutoUpdateEnabled(app) || !canCheckAppUpdate(app)) return
   if (autoUpdatingIds.value.includes(app.id)) return
   await waitForShellUpdateCheck()
   if (isShellUpdatePending()) return
@@ -401,7 +410,7 @@ async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> 
       return
     }
     availableUpdates.value = { ...availableUpdates.value, [app.id]: result }
-    if (autoUpdateApps.value[app.id]) {
+    if (isAppAutoUpdateEnabled(app)) {
       await autoUpdateApp(app, result)
     }
   } catch {
@@ -607,9 +616,22 @@ watch([route, myTab, installedApps, () => activeApp.value?.id], ([currentRoute, 
   }
 })
 
+function runAutoUpdateChecks() {
+  if (route.value === 'my' && myTab.value === 'launcher' && !activeApp.value) {
+    if (autoCheckingUpdates.value || Date.now() - lastAutoUpdateCheckAt < 30_000) return
+    void checkAllInstalledUpdates()
+    return
+  }
+  if (activeApp.value) {
+    void maybeAutoUpdateOpenedApp(activeApp.value)
+  }
+}
+
 function handleResumeSync() {
-  if (!currentUser.value || installedApps.value.length === 0) return
-  void flushAllAppOutbox(installedApps.value.map((app) => app.id))
+  if (currentUser.value && installedApps.value.length > 0) {
+    void flushAllAppOutbox(installedApps.value.map((app) => app.id))
+  }
+  runAutoUpdateChecks()
 }
 
 onMounted(async () => {
@@ -636,6 +658,7 @@ onMounted(async () => {
     window.addEventListener('online', handleResumeSync)
     window.addEventListener('focus', handleResumeSync)
     window.addEventListener('popstate', handlePopState)
+    periodicUpdateTimer = setInterval(runAutoUpdateChecks, UPDATE_POLL_INTERVAL_MS)
   }
 
   if (route.value === 'my') {
@@ -658,6 +681,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearHostMenuDetectionTimer()
+  if (periodicUpdateTimer !== null) {
+    clearInterval(periodicUpdateTimer)
+    periodicUpdateTimer = null
+  }
   hostBridge.destroy()
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', handleResumeSync)

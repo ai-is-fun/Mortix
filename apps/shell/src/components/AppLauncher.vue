@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
+import { resolveAutoUpdateEnabled } from '../core/builtin-apps.js'
 import AppCard from './AppCard.vue'
 
 const emptyLogoSrc = withBase('favicon.svg')
@@ -25,6 +26,10 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
+
+function isAutoUpdateEnabled(app: InstalledAppRecord): boolean {
+  return resolveAutoUpdateEnabled(app, props.autoUpdateApps)
+}
 
 const updateCount = computed(() =>
   props.apps.filter((app) => Boolean(props.updateVersions?.[app.id])).length,
@@ -92,7 +97,7 @@ const filteredApps = computed(() => {
         :app="app"
         :checking-update="checkingAppId === app.id"
         :update-version="updateVersions?.[app.id]"
-        :auto-update="autoUpdateApps?.[app.id] === true"
+        :auto-update="isAutoUpdateEnabled(app)"
         :auto-updating="autoUpdatingIds?.includes(app.id) ?? false"
         @open="emit('open', $event)"
         @install-desktop="emit('installDesktop', $event)"
