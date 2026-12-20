@@ -30,6 +30,7 @@ const reloadNonce = ref(0)
 const menuOpen = ref(false)
 const hostMenuOpen = ref(false)
 const hostMenuView = ref<MortixHostMenuView>('menu')
+const hostMenuFromMenu = ref(false)
 const hostMenuAnchor = ref<MortixHostMenuAnchor | null>(null)
 const hostMenuRef = ref<HTMLElement | null>(null)
 
@@ -89,6 +90,7 @@ watch(
   () => {
     menuOpen.value = false
     hostMenuOpen.value = false
+    hostMenuFromMenu.value = false
     hostMenuAnchor.value = null
   },
 )
@@ -100,6 +102,7 @@ watch(
     if (!request) return
     hostMenuAnchor.value = request.anchor ?? null
     hostMenuView.value = request.view ?? 'menu'
+    hostMenuFromMenu.value = false
     hostMenuOpen.value = true
     menuOpen.value = false
   },
@@ -146,14 +149,6 @@ onBeforeUnmount(() => {
   emit('iframeReady', null)
 })
 
-function handleSelectChange(ev: Event) {
-  const targetId = (ev.target as HTMLSelectElement).value
-  const found = props.allApps.find((a) => a.id === targetId)
-  if (found && found.id !== props.app.id) {
-    emit('switchApp', found)
-  }
-}
-
 function reloadFrame() {
   reloadNonce.value++
   menuOpen.value = false
@@ -178,13 +173,29 @@ function handleHostMenuBack() {
   emit('back')
 }
 
-function handleHostMenuSwitcherChange(ev: Event) {
-  const targetId = (ev.target as HTMLSelectElement).value
-  const found = props.allApps.find((a) => a.id === targetId)
-  hostMenuOpen.value = false
-  if (found && found.id !== props.app.id) {
-    emit('switchApp', found)
-  }
+function openHostSwitcher(anchor?: MortixHostMenuAnchor, fromMenu = false) {
+  hostMenuAnchor.value = anchor ?? null
+  hostMenuView.value = 'switcher'
+  hostMenuFromMenu.value = fromMenu
+  hostMenuOpen.value = true
+  menuOpen.value = false
+}
+
+function openHostSwitcherFromHeader(ev: MouseEvent) {
+  const target = ev.currentTarget
+  openHostSwitcher(
+    target instanceof HTMLElement ? target.getBoundingClientRect() : undefined,
+  )
+}
+
+function openHostSwitcherFromMenu() {
+  hostMenuView.value = 'switcher'
+  hostMenuFromMenu.value = true
+}
+
+function backToHostMenu() {
+  hostMenuView.value = 'menu'
+  hostMenuFromMenu.value = false
 }
 
 function handleHostSwitcherPick(item: InstalledAppRecord) {
@@ -233,17 +244,18 @@ function handleUninstallFromHostMenu() {
               :theme-color="app.manifest.themeColor"
               :size="24"
             />
-            <select
+            <button
               v-if="allApps.length > 1"
+              id="btn-viewport-switcher"
+              type="button"
               class="app-switcher"
-              :value="app.id"
               aria-label="切换已安装应用"
-              @change="handleSelectChange"
+              aria-haspopup="dialog"
+              @click="openHostSwitcherFromHeader"
             >
-              <option v-for="item in allApps" :key="item.id" :value="item.id">
-                {{ item.manifest.name }}
-              </option>
-            </select>
+              <span class="app-switcher-label">{{ app.manifest.name }}</span>
+              <span class="app-switcher-chevron" aria-hidden="true">▾</span>
+            </button>
             <span v-else class="active-app-name">{{ app.manifest.name }}</span>
             <span class="app-ver">{{ iframeApp ? '在线' : `v${app.manifest.version}` }}</span>
           </div>
@@ -393,7 +405,19 @@ function handleUninstallFromHostMenu() {
       >
         <template v-if="hostMenuView === 'switcher'">
           <div class="host-menu-head host-switcher-head">
-            <span class="host-menu-app-name">切换应用</span>
+            <div class="host-switcher-title">
+              <button
+                v-if="hostMenuFromMenu"
+                id="btn-host-switcher-back"
+                type="button"
+                class="host-switcher-back"
+                aria-label="返回 Mortix 菜单"
+                @click="backToHostMenu"
+              >
+                ←
+              </button>
+              <span class="host-menu-app-name">切换应用</span>
+            </div>
             <span class="host-menu-app-ver">{{ allApps.length }} 个</span>
           </div>
           <div
@@ -444,20 +468,18 @@ function handleUninstallFromHostMenu() {
             </div>
           </div>
 
-          <div v-if="allApps.length > 1" class="host-menu-switcher">
-            <label class="host-menu-field-label" for="host-menu-app-switcher">切换应用</label>
-            <select
-              id="host-menu-app-switcher"
-              class="host-menu-select"
-              :value="app.id"
-              aria-label="切换已安装应用"
-              @change="handleHostMenuSwitcherChange"
-            >
-              <option v-for="item in allApps" :key="item.id" :value="item.id">
-                {{ item.manifest.name }}
-              </option>
-            </select>
-          </div>
+          <button
+            v-if="allApps.length > 1"
+            id="btn-host-menu-switch-app"
+            type="button"
+            class="host-menu-item host-menu-item-action"
+            role="menuitem"
+            aria-haspopup="dialog"
+            @click="openHostSwitcherFromMenu"
+          >
+            <span>切换应用</span>
+            <span class="host-menu-item-hint" aria-hidden="true">›</span>
+          </button>
 
           <div class="host-menu-divider" />
 
@@ -602,6 +624,10 @@ function handleUninstallFromHostMenu() {
 }
 
 .app-switcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   height: 30px;
   padding: 0 8px;
   border-radius: 7px;
@@ -612,8 +638,25 @@ function handleUninstallFromHostMenu() {
   font-weight: 600;
   min-width: 0;
   max-width: 180px;
+  cursor: pointer;
+}
+
+.app-switcher:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.app-switcher-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-switcher-chevron {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .app-ver {
@@ -837,30 +880,32 @@ function handleUninstallFromHostMenu() {
   color: var(--text-muted);
 }
 
-.host-menu-switcher {
+.host-switcher-title {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 4px 6px 6px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 
-.host-menu-field-label {
-  padding: 0 4px;
-  font-size: 11px;
-  font-weight: 550;
-  color: var(--text-muted);
+.host-switcher-back {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.host-menu-select {
-  width: 100%;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
+.host-switcher-back:hover {
   background: var(--bg-subtle);
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 550;
 }
 
 .host-menu-divider {
@@ -886,6 +931,20 @@ function handleUninstallFromHostMenu() {
 
 .host-menu-item:hover {
   background: var(--bg-subtle);
+}
+
+.host-menu-item-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.host-menu-item-hint {
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
 }
 
 .host-menu-item-link {
