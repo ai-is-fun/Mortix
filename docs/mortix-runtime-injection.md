@@ -43,14 +43,14 @@
 
 ### 3.1 嵌入态（iframe）
 
-1. Shell 加载子应用 iframe 时，在文档建立后（或通过注入的 bootstrap 脚本）向子应用窗口提供 `window.mortix`。
-2. 该对象由宿主 SDK 实例化，绑定当前激活子应用的 `appId`，内部通过现有 `mortix:rpc:v1` 通道调用宿主能力。
-3. 子应用直接使用 `window.mortix.sync.upsert(...)`、`window.mortix.storage.get(...)` 等，不再调用 `createMortixApp()` 创建本地引擎。
+1. Shell 加载子应用 iframe 时，Service Worker 在返回子应用 HTML 的 `<head>` 最前面注入运行时脚本 `<script src="<scope>_mortix_runtime.js" data-app-id="<appId>"></script>`。
+2. 该脚本由 `@mortix/sdk` 的 `createMortixApp({ appId })` 打包生成，同步设置 `window.Mortix` 与 `window.mortix`；在 iframe 中自动进入 embedded 模式，通过现有 `mortix:rpc:v1` 通道调用宿主能力。
+3. 子应用直接使用 `window.Mortix.sync.upsert(...)`、`window.Mortix.storage.get(...)` 等，不再调用 `createMortixApp()` 创建本地引擎。
 
 ### 3.2 独立态（`/p/<appId>/`、PWA、本地 dev）
 
-1. Mortix 虚拟主机（Service Worker）在返回子应用 HTML 时，注入同一份版本化 SDK runtime，例如同源 `/__mortix/sdk/<version>/mortix-client.js`，由它创建 `window.mortix`。
-2. 本地 Vite 开发环境提供等价的 dev runtime（可直接引用 workspace 内 `@mortix/sdk`），保持 `mortix` API 一致。
+1. Mortix 虚拟主机（Service Worker）在返回子应用 HTML 时注入同一份 `_mortix_runtime.js`，`createMortixApp` 在独立窗口中自动进入 standalone 模式，直连本地 IndexedDB 与同源 API。
+2. 本地 Vite 开发环境的 SW 由 `apps/shell/vite.config.ts` 用 esbuild 现场打包同一份运行时，保持 `Mortix` API 一致。
 3. 子应用业务代码不需要区分两种模式。
 
 ### 3.3 兼容入口
@@ -90,7 +90,7 @@
 
 1. **止血（已完成）**：修复 `resolveMortixApiBase`、Shell 显式 `apiBase`、`fetchMe` 并发合并。
 2. **技能与文档纠偏**：在 `create-mortix-app` 技能中明确说明 `mortix.sync` 是通用能力，禁止子应用自建同步引擎；补齐 `mortix.sync` 用法。
-3. **宿主注入运行时**：实现嵌入态 `window.mortix` 注入与独立态虚拟主机注入，保留 `createMortixApp` 兼容 shim。
+3. **宿主注入运行时（已完成基础版）**：SW 虚拟主机统一注入 `_mortix_runtime.js`，设置 `window.Mortix` / `window.mortix`；后续可补充 `createMortixApp` 对已注入对象的兼容 shim 与 `sdkVersion` 字段。
 4. **收敛技能资产**：把 `assets/mortix-client.ts` 改为由 SDK 构建自动生成（加 CI 漂移校验），或从技能中移除。
 5. **迁移现有子应用**：以 Tally 为首个样例，删除 `src/lib/mortix-sync.ts`，业务代码只保留 `mortix.sync.*` 调用；验证嵌入态与独立态行为一致。
 6. **补契约测试**：覆盖 `/my/`、`/proxy/<port>/my/`、`/p/<appId>/` 下的能力注入与 API 路径解析。
