@@ -11,7 +11,7 @@ import {
   currentUser,
   fetchCloudApps,
   fetchUrlMeta,
-  fetchUrlMetaProxyConfig,
+  fetchUrlProxyConfig,
   normalizeCloudAppUrls,
   type CloudApp,
   type CloudAppVisibility,
@@ -100,16 +100,16 @@ const metaHint = ref<string | null>(null)
 let lastFetchedMetaUrl = ''
 let metaRequestSeq = 0
 const lastAutoMeta = ref({ name: '', description: '', iconUrl: '' })
-let cachedUrlMetaProxy: string | null | undefined
+let cachedUrlProxy: string | null | undefined
 
-async function resolveUrlMetaProxy(): Promise<string | null> {
-  if (cachedUrlMetaProxy !== undefined) return cachedUrlMetaProxy
+async function resolveUrlProxy(): Promise<string | null> {
+  if (cachedUrlProxy !== undefined) return cachedUrlProxy
   try {
-    cachedUrlMetaProxy = await fetchUrlMetaProxyConfig()
+    cachedUrlProxy = await fetchUrlProxyConfig()
   } catch {
-    cachedUrlMetaProxy = null
+    cachedUrlProxy = null
   }
-  return cachedUrlMetaProxy
+  return cachedUrlProxy
 }
 
 function openWebAppModal() {
@@ -117,7 +117,7 @@ function openWebAppModal() {
   metaError.value = null
   metaHint.value = null
   lastFetchedMetaUrl = ''
-  cachedUrlMetaProxy = undefined
+  cachedUrlProxy = undefined
   showWebAppModal.value = true
 }
 
@@ -163,7 +163,7 @@ async function handleFetchUrlMeta(force: boolean) {
   metaHint.value = null
   try {
     let meta: UrlMetaResult | null = null
-    const proxyTemplate = await resolveUrlMetaProxy()
+    const proxyTemplate = await resolveUrlProxy()
     if (proxyTemplate && seq === metaRequestSeq) {
       try {
         meta = await fetchUrlMetaViaProxy(proxyTemplate, targetKey)

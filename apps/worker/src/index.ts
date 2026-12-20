@@ -48,7 +48,7 @@ import {
   handleAdminGetSettings,
   handleAdminUpdateSettings,
   handlePublicAuthConfig,
-  handlePublicUrlMetaConfig,
+  handlePublicUrlProxyConfig,
 } from './settings.js'
 import { handleUrlMeta } from './url-meta.js'
 import { handleGetLauncherOrder, handlePutLauncherOrder } from './launcher-order.js'
@@ -110,8 +110,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return handleDeployUploadApp(request, env, actor, decodeParam(deployAppMatch[1]!))
   }
 
-  if (pathname === '/api/url-meta/config' && method === 'GET') {
-    return handlePublicUrlMetaConfig(env)
+  if (pathname === '/api/url-proxy/config' && method === 'GET') {
+    return handlePublicUrlProxyConfig(env)
   }
   if (pathname === '/api/url-meta' && method === 'GET') {
     return handleUrlMeta(request)

@@ -27,9 +27,9 @@ function applyState(data: SystemSettingsResponse) {
     data.overrides.allowRegistration ?? data.envDefaults.allowRegistration
   ttlOverride.value = data.overrides.sessionTtlDays !== null
   ttlValue.value = data.overrides.sessionTtlDays ?? data.envDefaults.sessionTtlDays
-  proxyOverride.value = data.overrides.urlMetaProxy !== null
+  proxyOverride.value = data.overrides.urlProxy !== null
   proxyValue.value =
-    data.overrides.urlMetaProxy ?? data.envDefaults.urlMetaProxy ?? ''
+    data.overrides.urlProxy ?? data.envDefaults.urlProxy ?? ''
 }
 
 function parseProxyTemplate(raw: string): string | null {
@@ -81,7 +81,7 @@ async function handleSave() {
     const data = await updateSettings({
       allowRegistration: allowOverride.value ? allowValue.value : null,
       sessionTtlDays: ttlOverride.value ? parsedTtl : null,
-      urlMetaProxy: proxyOverride.value ? parsedProxy : null,
+      urlProxy: proxyOverride.value ? parsedProxy : null,
     })
     applyState(data)
     emit('notify', '系统设置已保存', 'success')
@@ -101,7 +101,7 @@ async function handleReset() {
     const data = await updateSettings({
       allowRegistration: null,
       sessionTtlDays: null,
-      urlMetaProxy: null,
+      urlProxy: null,
     })
     applyState(data)
     emit('notify', '已清除管理中心覆盖，恢复为环境变量默认值', 'success')
@@ -134,7 +134,7 @@ onMounted(() => {
       <div>
         <h1 class="page-title">系统设置</h1>
         <p class="page-subtitle">
-          在管理中心覆盖环境变量 ALLOW_REGISTRATION、SESSION_TTL_DAYS 与 URL_META_PROXY；未覆盖时自动回退到环境变量默认值。
+          在管理中心覆盖环境变量 ALLOW_REGISTRATION、SESSION_TTL_DAYS 与 URL_PROXY；未覆盖时自动回退到环境变量默认值。
         </p>
       </div>
       <div class="head-actions">
@@ -238,34 +238,34 @@ onMounted(() => {
         <article class="surface-card setting-card">
           <div class="setting-head">
             <div>
-              <h2>在线网址信息代理</h2>
+              <h2>通用 URL 代理</h2>
               <p class="setting-desc">
-                配置可跨域代理任意请求的公共代理地址（例如 <code>https://any.paddings.cn/gh-proxy/{url}</code>）。
-                配置后前端会优先通过该代理直接抓取目标网页标题与描述，失败或未配置时再回退到 CF 后端。
+                配置可跨域代理任意请求的公共代理 URL 模板（无默认值，必须填写后才启用）。
+                配置后前端会优先通过该代理直接抓取目标网页信息，失败或未配置时再回退到 CF 后端。
               </p>
             </div>
-            <span class="badge setting-source" :class="sourceClass(state.sources.urlMetaProxy)">
-              {{ sourceLabel(state.sources.urlMetaProxy) }}
+            <span class="badge setting-source" :class="sourceClass(state.sources.urlProxy)">
+              {{ sourceLabel(state.sources.urlProxy) }}
             </span>
           </div>
 
           <label class="override-toggle">
             <input
-              id="chk-override-url-meta-proxy"
+              id="chk-override-url-proxy"
               v-model="proxyOverride"
               type="checkbox"
               :disabled="saving"
             />
-            <span>在管理中心覆盖 <code>URL_META_PROXY</code></span>
+            <span>在管理中心覆盖 <code>URL_PROXY</code></span>
           </label>
 
           <div class="setting-control" :class="{ disabled: !proxyOverride }">
             <input
-              id="input-url-meta-proxy"
+              id="input-url-proxy"
               v-model="proxyValue"
               type="url"
               class="input"
-              placeholder="https://any.paddings.cn/gh-proxy/{url}"
+              placeholder="https://proxy.example.com/{url}"
               :disabled="!proxyOverride || saving"
             />
             <p class="setting-meta proxy-help">
@@ -275,7 +275,7 @@ onMounted(() => {
 
           <p class="setting-meta">
             环境变量默认值：
-            <strong>{{ state.envDefaults.urlMetaProxy || '未配置' }}</strong>
+            <strong>{{ state.envDefaults.urlProxy || '未配置' }}</strong>
             <template v-if="!proxyOverride">；当前使用默认值</template>
           </p>
         </article>

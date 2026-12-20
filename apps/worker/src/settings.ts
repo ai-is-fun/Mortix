@@ -6,13 +6,13 @@ export type SettingSource = 'database' | 'env' | 'default'
 export interface RuntimeSettings {
   allowRegistration: boolean
   sessionTtlDays: number
-  urlMetaProxy: string
+  urlProxy: string
 }
 
 export interface SettingsOverrides {
   allowRegistration: boolean | null
   sessionTtlDays: number | null
-  urlMetaProxy: string | null
+  urlProxy: string | null
 }
 
 export interface ResolvedSettings {
@@ -20,7 +20,7 @@ export interface ResolvedSettings {
   sources: {
     allowRegistration: SettingSource
     sessionTtlDays: SettingSource
-    urlMetaProxy: SettingSource
+    urlProxy: SettingSource
   }
   envDefaults: RuntimeSettings
   overrides: SettingsOverrides
@@ -40,7 +40,7 @@ export function parseSessionTtlDays(raw: unknown): number | null {
   return days
 }
 
-export function parseUrlMetaProxy(raw: unknown): string | null {
+export function parseUrlProxy(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null
   if (typeof raw !== 'string') return null
   const template = raw.trim()
@@ -65,7 +65,7 @@ export function resolveSettings(env: Env, rows: SettingRow[]): ResolvedSettings 
   const envTtl = parsedEnvTtl ?? 30
   const ttlEnvSource: SettingSource = parsedEnvTtl !== null ? 'env' : 'default'
 
-  const envProxy = parseUrlMetaProxy(env.URL_META_PROXY) ?? ''
+  const envProxy = parseUrlProxy(env.URL_PROXY) ?? ''
   const proxyEnvSource: SettingSource = envProxy ? 'env' : 'default'
 
   const map = new Map(rows.map((row) => [row.key, row.value]))
@@ -77,37 +77,37 @@ export function resolveSettings(env: Env, rows: SettingRow[]): ResolvedSettings 
     ? parseSessionTtlDays(map.get('session_ttl_days'))
     : null
 
-  const proxyOverride = map.has('url_meta_proxy')
-    ? parseUrlMetaProxy(map.get('url_meta_proxy'))
+  const proxyOverride = map.has('url_proxy')
+    ? parseUrlProxy(map.get('url_proxy'))
     : null
 
   return {
     settings: {
       allowRegistration: allowOverride ?? envAllow,
       sessionTtlDays: ttlOverride ?? envTtl,
-      urlMetaProxy: proxyOverride ?? envProxy,
+      urlProxy: proxyOverride ?? envProxy,
     },
     sources: {
       allowRegistration: allowOverride !== null ? 'database' : allowEnvSource,
       sessionTtlDays: ttlOverride !== null ? 'database' : ttlEnvSource,
-      urlMetaProxy: proxyOverride !== null ? 'database' : proxyEnvSource,
+      urlProxy: proxyOverride !== null ? 'database' : proxyEnvSource,
     },
     envDefaults: {
       allowRegistration: envAllow,
       sessionTtlDays: envTtl,
-      urlMetaProxy: envProxy,
+      urlProxy: envProxy,
     },
     overrides: {
       allowRegistration: allowOverride,
       sessionTtlDays: ttlOverride,
-      urlMetaProxy: proxyOverride,
+      urlProxy: proxyOverride,
     },
   }
 }
 
 export async function getEffectiveSettings(env: Env): Promise<ResolvedSettings> {
   const res = await env.DB.prepare(
-    "SELECT key, value FROM settings WHERE key IN ('allow_registration', 'session_ttl_days', 'url_meta_proxy')",
+    "SELECT key, value FROM settings WHERE key IN ('allow_registration', 'session_ttl_days', 'url_proxy')",
   ).all<SettingRow>()
   return resolveSettings(env, res.results ?? [])
 }
@@ -117,9 +117,9 @@ export async function handlePublicAuthConfig(env: Env): Promise<Response> {
   return jsonResponse({ ok: true, allowRegistration: resolved.settings.allowRegistration })
 }
 
-export async function handlePublicUrlMetaConfig(env: Env): Promise<Response> {
+export async function handlePublicUrlProxyConfig(env: Env): Promise<Response> {
   const resolved = await getEffectiveSettings(env)
-  return jsonResponse({ ok: true, urlMetaProxy: resolved.settings.urlMetaProxy || null })
+  return jsonResponse({ ok: true, urlProxy: resolved.settings.urlProxy || null })
 }
 
 export async function handleAdminGetSettings(env: Env): Promise<Response> {
@@ -131,7 +131,7 @@ export async function handleAdminUpdateSettings(request: Request, env: Env): Pro
   const body = await readJson<{
     allowRegistration?: unknown
     sessionTtlDays?: unknown
-    urlMetaProxy?: unknown
+    urlProxy?: unknown
   }>(request)
   const now = Date.now()
   const statements: D1PreparedStatement[] = []
@@ -166,19 +166,19 @@ export async function handleAdminUpdateSettings(request: Request, env: Env): Pro
     }
   }
 
-  if (Object.prototype.hasOwnProperty.call(body, 'urlMetaProxy')) {
-    if (body.urlMetaProxy === null) {
-      statements.push(env.DB.prepare('DELETE FROM settings WHERE key = ?').bind('url_meta_proxy'))
+  if (Object.prototype.hasOwnProperty.call(body, 'urlProxy')) {
+    if (body.urlProxy === null) {
+      statements.push(env.DB.prepare('DELETE FROM settings WHERE key = ?').bind('url_proxy'))
     } else {
-      const template = parseUrlMetaProxy(body.urlMetaProxy)
+      const template = parseUrlProxy(body.urlProxy)
       if (template === null) {
         throw new HttpError(
           400,
-          'urlMetaProxy 必须为包含 {url} 占位符的 http/https 地址或 null',
+          'urlProxy 必须为包含 {url} 占位符的 http/https 地址或 null',
           'invalid_setting',
         )
       }
-      statements.push(env.DB.prepare(upsertSql).bind('url_meta_proxy', template, now))
+      statements.push(env.DB.prepare(upsertSql).bind('url_proxy', template, now))
     }
   }
 

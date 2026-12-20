@@ -189,8 +189,8 @@ export async function fetchUrlMeta(url: string): Promise<UrlMetaResult> {
   return apiJson<UrlMetaResult>(`/api/url-meta?url=${encodeURIComponent(url)}`)
 }
 
-export async function fetchUrlMetaProxyConfig(): Promise<string | null> {
-  const data = await apiJson<{ ok: boolean; urlMetaProxy?: string | null }>('/api/url-meta/config')
-  const proxy = typeof data.urlMetaProxy === 'string' ? data.urlMetaProxy.trim() : ''
+export async function fetchUrlProxyConfig(): Promise<string | null> {
+  const data = await apiJson<{ ok: boolean; urlProxy?: string | null }>('/api/url-proxy/config')
+  const proxy = typeof data.urlProxy === 'string' ? data.urlProxy.trim() : ''
   return proxy || null
 }

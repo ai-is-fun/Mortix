@@ -164,7 +164,7 @@ export function extractUrlMetaFromHtml(
   }
 }
 
-export function buildUrlMetaProxyUrl(template: string, targetUrl: string): string {
+export function buildProxiedUrl(template: string, targetUrl: string): string {
   const target = new URL(targetUrl)
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
     throw new Error('仅支持 http 或 https 网址')
@@ -231,7 +231,7 @@ export async function fetchUrlMetaViaProxy(
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
     throw new Error('仅支持 http 或 https 网址')
   }
-  const proxyUrl = buildUrlMetaProxyUrl(template, target.toString())
+  const proxyUrl = buildProxiedUrl(template, target.toString())
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), PROXY_FETCH_TIMEOUT_MS)
   try {

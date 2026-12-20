@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildUrlMetaProxyUrl,
+  buildProxiedUrl,
   extractUrlMetaFromHtml,
   fetchUrlMetaViaProxy,
 } from '../url-meta.js'
@@ -13,19 +13,19 @@ afterEach(() => {
 describe('shell url-meta proxy', () => {
   it('replaces {url} at the configured position', () => {
     expect(
-      buildUrlMetaProxyUrl(
-        'https://any.paddings.cn/gh-proxy/{url}',
+      buildProxiedUrl(
+        'https://proxy.example.com/{url}',
         'https://example.com/app?x=1',
       ),
-    ).toBe('https://any.paddings.cn/gh-proxy/https://example.com/app?x=1')
+    ).toBe('https://proxy.example.com/https://example.com/app?x=1')
   })
 
   it('rejects templates without {url} or non-http targets', () => {
     expect(() =>
-      buildUrlMetaProxyUrl('https://proxy.example.com/', 'https://example.com/'),
+      buildProxiedUrl('https://proxy.example.com/', 'https://example.com/'),
     ).toThrow()
     expect(() =>
-      buildUrlMetaProxyUrl('https://proxy.example.com/{url}', 'javascript:alert(1)'),
+      buildProxiedUrl('https://proxy.example.com/{url}', 'javascript:alert(1)'),
     ).toThrow()
   })
 
@@ -64,7 +64,7 @@ describe('shell url-meta proxy', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const meta = await fetchUrlMetaViaProxy(
-      'https://any.paddings.cn/gh-proxy/{url}',
+      'https://proxy.example.com/{url}',
       'https://example.com/app',
     )
     expect(meta).toEqual({
@@ -75,7 +75,7 @@ describe('shell url-meta proxy', () => {
       iconUrl: 'https://example.com/icon.png',
     })
     const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(target).toBe('https://any.paddings.cn/gh-proxy/https://example.com/app')
+    expect(target).toBe('https://proxy.example.com/https://example.com/app')
     expect(init.credentials).toBe('omit')
   })
 
