@@ -11,6 +11,7 @@ vi.mock('../db.js', () => ({
   putInstalledApp: mockPutInstalledApp,
 }))
 
+import { shouldOpenIframeAppInNewWindow } from '../app-mode.js'
 import {
   buildIframeAppRecord,
   createIframeAppId,
@@ -18,6 +19,7 @@ import {
   getAppIconSrc,
   installIframeApp,
   normalizeIframeAppUrl,
+  setIframeAppOpenInNewWindow,
 } from '../iframe-apps.js'
 import { checkAppUpdate } from '../installer.js'
 
@@ -80,6 +82,37 @@ describe('iframe (online URL) apps', () => {
       { src: 'https://app.example.com/favicon.ico', sizes: 'any' },
     ])
     expect(record.id).toBe(createIframeAppId(new URL('https://app.example.com/board')))
+  })
+
+  it('stores the default new-window preference for iframe apps', () => {
+    const embedded = buildIframeAppRecord({ url: 'https://app.example.com' })
+    expect(embedded.openInNewWindow).toBe(false)
+    expect(shouldOpenIframeAppInNewWindow(embedded)).toBe(false)
+
+    const external = buildIframeAppRecord({
+      url: 'https://app.example.com',
+      openInNewWindow: true,
+    })
+    expect(external.openInNewWindow).toBe(true)
+    expect(shouldOpenIframeAppInNewWindow(external)).toBe(true)
+    expect(
+      shouldOpenIframeAppInNewWindow({ sourceType: 'manifest', openInNewWindow: true }),
+    ).toBe(false)
+  })
+
+  it('updates the default new-window preference for an installed iframe app', async () => {
+    const record = buildIframeAppRecord({ url: 'https://app.example.com' })
+    mockGetInstalledApp.mockResolvedValueOnce(record)
+    mockPutInstalledApp.mockResolvedValueOnce(undefined)
+
+    const updated = await setIframeAppOpenInNewWindow(record.id, true)
+    expect(updated.openInNewWindow).toBe(true)
+    expect(mockPutInstalledApp).toHaveBeenCalledWith(
+      expect.objectContaining({ id: record.id, openInNewWindow: true }),
+    )
+
+    mockGetInstalledApp.mockResolvedValueOnce(undefined)
+    await expect(setIframeAppOpenInNewWindow('missing-app', true)).rejects.toThrow('未找到')
   })
 
   it('supports custom icon URL and rejects unsafe icon URLs', () => {

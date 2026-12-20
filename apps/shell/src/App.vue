@@ -16,7 +16,12 @@ import {
   refreshAuthConfig,
 } from './core/api.js'
 import { route, navigateTo } from './core/router.js'
-import { isIframeApp } from './core/app-mode.js'
+import {
+  getIframeAppUrl,
+  isIframeApp,
+  shouldOpenIframeAppInNewWindow,
+} from './core/app-mode.js'
+import { setIframeAppOpenInNewWindow } from './core/iframe-apps.js'
 import {
   getAppHomeUrl,
   isAppHomeLocation,
@@ -330,8 +335,24 @@ function activateApp(app: InstalledAppRecord, historyMode: 'push' | 'replace' | 
 
 async function openApp(
   app: InstalledAppRecord,
-  options?: { history?: 'push' | 'replace' | 'none' },
+  options?: { history?: 'push' | 'replace' | 'none'; forceEmbed?: boolean },
 ) {
+  if (
+    isIframeApp(app) &&
+    !options?.forceEmbed &&
+    shouldOpenIframeAppInNewWindow(app) &&
+    typeof window !== 'undefined'
+  ) {
+    const url = getIframeAppUrl(app)
+    if (url) {
+      const opened = window.open(url, '_blank')
+      if (opened) {
+        opened.opener = null
+        return
+      }
+      pushToast('新窗口打开被浏览器拦截，已改为在容器内打开', 'warning')
+    }
+  }
   if (!isIframeApp(app)) {
     if (!runtimeCapabilities.value.ok) {
       pushToast(runtimeCapabilities.value.message, 'error', 5500)
@@ -669,6 +690,28 @@ async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> 
   }
 }
 
+async function handleToggleOpenInNewWindow(
+  app: InstalledAppRecord,
+  enabled: boolean,
+): Promise<void> {
+  try {
+    await setIframeAppOpenInNewWindow(app.id, enabled)
+    await reloadApps()
+    pushToast(
+      enabled
+        ? `已设置「${app.manifest.name}」默认以新窗口打开`
+        : `已设置「${app.manifest.name}」默认在容器内打开`,
+      'success',
+    )
+  } catch (err) {
+    pushToast(err instanceof Error ? err.message : '保存打开方式失败', 'error')
+  }
+}
+
+function handleOpenIframeAppInFrame(app: InstalledAppRecord) {
+  void openApp(app, { forceEmbed: true })
+}
+
 async function handleToggleAutoUpdate(app: InstalledAppRecord, enabled: boolean): Promise<void> {
   if (!canCheckAppUpdate(app)) {
     pushToast('该应用不支持自动更新', 'info')
@@ -992,9 +1035,11 @@ onBeforeUnmount(() => {
         :auto-update-apps="autoUpdateApps"
         :auto-updating-ids="autoUpdatingIds"
         @open="openApp"
+        @open-in-frame="handleOpenIframeAppInFrame"
         @install-desktop="installGuideApp = $event"
         @check-update="handleCheckUpdate"
         @toggle-auto-update="handleToggleAutoUpdate"
+        @toggle-open-in-new-window="handleToggleOpenInNewWindow"
         @uninstall="uninstallTarget = $event"
         @reorder="handleLauncherReorder"
         @open-discover="openDiscoverModal"

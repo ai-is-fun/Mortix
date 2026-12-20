@@ -19,9 +19,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open', app: InstalledAppRecord): void
+  (e: 'openInFrame', app: InstalledAppRecord): void
   (e: 'installDesktop', app: InstalledAppRecord): void
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'toggleAutoUpdate', app: InstalledAppRecord, enabled: boolean): void
+  (e: 'toggleOpenInNewWindow', app: InstalledAppRecord, enabled: boolean): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'reorder', orderIds: string[]): void
   (e: 'openDiscover'): void
@@ -68,6 +70,7 @@ const menuApp = computed<InstalledAppRecord | null>(() => {
 
 const menuIsIframe = computed(() => (menuApp.value ? isIframeApp(menuApp.value) : false))
 const menuIframeUrl = computed(() => (menuApp.value ? getIframeAppUrl(menuApp.value) : ''))
+const menuOpenInNewWindow = computed(() => Boolean(menuApp.value?.openInNewWindow))
 const menuIsLocalZip = computed(() => {
   const app = menuApp.value
   if (!app) return false
@@ -112,7 +115,7 @@ function openContextMenu(app: InstalledAppRecord, x: number, y: number) {
   if (typeof window === 'undefined') return
   const margin = 8
   const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 180 : 250
+  const menuHeight = isIframeApp(app) ? 280 : 250
   const left = Math.min(Math.max(margin, x), Math.max(margin, window.innerWidth - menuWidth - margin))
   const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - menuHeight - margin))
   contextMenu.value = { appId: app.id, x: left, y: top }
@@ -123,7 +126,7 @@ function openContextMenuForTile(app: InstalledAppRecord, tile: HTMLElement) {
   const rect = tile.getBoundingClientRect()
   const margin = 8
   const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 180 : 250
+  const menuHeight = isIframeApp(app) ? 280 : 250
   const left = Math.min(
     Math.max(margin, rect.left + rect.width / 2 - menuWidth / 2),
     Math.max(margin, window.innerWidth - menuWidth - margin),
@@ -163,6 +166,17 @@ function closeContextMenu() {
 function menuOpen(app: InstalledAppRecord) {
   closeContextMenu()
   emit('open', app)
+}
+
+function menuOpenInFrame(app: InstalledAppRecord) {
+  closeContextMenu()
+  emit('openInFrame', app)
+}
+
+function menuToggleOpenInNewWindow(app: InstalledAppRecord) {
+  const next = !(app.openInNewWindow === true)
+  closeContextMenu()
+  emit('toggleOpenInNewWindow', app, next)
 }
 
 function menuCheckUpdate(app: InstalledAppRecord) {
@@ -462,6 +476,15 @@ onBeforeUnmount(() => {
                   : '检查更新'
           }}
         </button>
+        <button
+          v-if="menuIsIframe && menuOpenInNewWindow"
+          type="button"
+          class="launcher-menu-item"
+          role="menuitem"
+          @click="menuOpenInFrame(menuApp)"
+        >
+          在容器内打开
+        </button>
         <a
           v-if="menuIsIframe && menuIframeUrl"
           class="launcher-menu-item"
@@ -482,6 +505,31 @@ onBeforeUnmount(() => {
           @click="menuInstallDesktop(menuApp)"
         >
           安装到桌面
+        </button>
+        <button
+          v-if="menuIsIframe"
+          type="button"
+          class="launcher-menu-item"
+          role="menuitemcheckbox"
+          :aria-checked="menuOpenInNewWindow"
+          @click="menuToggleOpenInNewWindow(menuApp)"
+        >
+          <span class="menu-check-box" :class="{ checked: menuOpenInNewWindow }" aria-hidden="true">
+            <svg
+              v-if="menuOpenInNewWindow"
+              viewBox="0 0 24 24"
+              width="11"
+              height="11"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 12l5 5L20 6" />
+            </svg>
+          </span>
+          默认以新窗口打开
         </button>
         <button
           v-if="!menuIsIframe"

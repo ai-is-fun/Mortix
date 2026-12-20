@@ -33,6 +33,7 @@ export interface InstalledAppRecord {
   manifest: MortixAppManifest
   sourceUrl: string
   sourceType?: InstallSourceType
+  openInNewWindow?: boolean
   installedAt: number
   updatedAt: number
   totalBytes: number

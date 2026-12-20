@@ -87,6 +87,7 @@ const webAppUrl = ref('')
 const webAppName = ref('')
 const webAppDescription = ref('')
 const webAppIconUrl = ref('')
+const webAppOpenInNewWindow = ref(false)
 const webAppError = ref<string | null>(null)
 const addingWebApp = ref(false)
 
@@ -202,10 +203,13 @@ async function handleAddWebApp() {
       name: webAppName.value,
       description: webAppDescription.value,
       iconUrl: webAppIconUrl.value,
+      openInNewWindow: webAppOpenInNewWindow.value,
     })
     pushToast(
       created
-        ? `「${record.manifest.name}」已添加为在线网址应用（iframe 嵌入，不支持离线）`
+        ? webAppOpenInNewWindow.value
+          ? `「${record.manifest.name}」已添加为在线网址应用（默认在新窗口打开）`
+          : `「${record.manifest.name}」已添加为在线网址应用（iframe 嵌入，不支持离线）`
         : '该网址应用已存在，已定位到启动台',
       created ? 'success' : 'info',
       5000,
@@ -215,6 +219,7 @@ async function handleAddWebApp() {
     webAppName.value = ''
     webAppDescription.value = ''
     webAppIconUrl.value = ''
+    webAppOpenInNewWindow.value = false
     metaError.value = null
     metaHint.value = null
     lastFetchedMetaUrl = ''
@@ -1312,8 +1317,22 @@ onBeforeUnmount(() => {
               />
             </label>
 
+            <label class="web-app-toggle">
+              <input
+                id="chk-web-app-open-new-window"
+                v-model="webAppOpenInNewWindow"
+                type="checkbox"
+              />
+              <span class="web-app-toggle-copy">
+                <strong>默认以新窗口打开</strong>
+                <span>
+                  开启后，从启动台点击该应用会直接在浏览器新窗口打开目标网址，不再嵌入容器；之后也可在应用菜单中随时切换。
+                </span>
+              </span>
+            </label>
+
             <p class="web-app-note">
-              该应用以 iframe 方式直接加载目标网址，需要联网使用，不提供离线缓存和“安装到桌面”独立 PWA 入口。若目标网站通过 X-Frame-Options 或 CSP frame-ancestors 禁止嵌入，容器内可能显示空白，可使用“新窗口打开”。
+              该应用以 iframe 方式直接加载目标网址，需要联网使用，不提供离线缓存和“安装到桌面”独立 PWA 入口。若目标网站通过 X-Frame-Options 或 CSP frame-ancestors 禁止嵌入，容器内可能显示空白，可使用“新窗口打开”或勾选上方默认新窗口打开。
             </p>
 
             <p v-if="webAppError" class="error-banner">{{ webAppError }}</p>
@@ -1553,6 +1572,41 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.web-app-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+
+.web-app-toggle input {
+  margin: 2px 0 0;
+  flex-shrink: 0;
+}
+
+.web-app-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.web-app-toggle-copy strong {
+  font-weight: 600;
+}
+
+.web-app-toggle-copy span {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 .web-app-note {

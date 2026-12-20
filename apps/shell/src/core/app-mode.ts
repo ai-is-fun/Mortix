@@ -6,6 +6,12 @@ export function isIframeApp(
   return app?.sourceType === 'iframe'
 }
 
+export function shouldOpenIframeAppInNewWindow(
+  app: Pick<InstalledAppRecord, 'sourceType' | 'openInNewWindow'> | null | undefined,
+): boolean {
+  return isIframeApp(app) && app?.openInNewWindow === true
+}
+
 export function getIframeAppUrl(
   app: Pick<InstalledAppRecord, 'sourceType' | 'sourceUrl'>,
 ): string | null {

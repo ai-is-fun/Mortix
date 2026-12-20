@@ -8,6 +8,7 @@ export interface IframeAppInput {
   name?: string
   description?: string
   iconUrl?: string
+  openInNewWindow?: boolean
 }
 
 export interface InstallIframeAppResult {
@@ -102,6 +103,7 @@ export function buildIframeAppRecord(input: IframeAppInput, now = Date.now()): I
     manifest,
     sourceUrl: url.toString(),
     sourceType: 'iframe',
+    openInNewWindow: input.openInNewWindow === true,
     installedAt: now,
     updatedAt: now,
     totalBytes: 0,
@@ -116,6 +118,22 @@ export async function installIframeApp(input: IframeAppInput): Promise<InstallIf
   }
   await putInstalledApp(record)
   return { record, created: true }
+}
+
+export async function setIframeAppOpenInNewWindow(
+  appId: string,
+  openInNewWindow: boolean,
+): Promise<InstalledAppRecord> {
+  const existing = await getInstalledApp(appId)
+  if (!existing || !isIframeApp(existing)) {
+    throw new Error('未找到该在线网址应用')
+  }
+  const updated: InstalledAppRecord = {
+    ...existing,
+    openInNewWindow,
+  }
+  await putInstalledApp(updated)
+  return updated
 }
 
 export function getAppIconSrc(app: InstalledAppRecord): string | undefined {
