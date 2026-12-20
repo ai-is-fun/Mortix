@@ -1,11 +1,16 @@
 import { createMortixSyncEngine, type MortixAppSync } from '@mortix/sdk'
+import { getMortixBasePath } from './base-url.js'
 
 const engines = new Map<string, MortixAppSync>()
 
 export function getAppSyncEngine(appId: string): MortixAppSync {
   let engine = engines.get(appId)
   if (!engine) {
-    engine = createMortixSyncEngine({ appId, autoFlushDelayMs: 400 })
+    engine = createMortixSyncEngine({
+      appId,
+      apiBase: getMortixBasePath().replace(/\/+$/, ''),
+      autoFlushDelayMs: 400,
+    })
     engines.set(appId, engine)
   }
   return engine

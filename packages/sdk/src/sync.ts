@@ -176,7 +176,9 @@ export function resolveMortixApiBase(locationLike?: { pathname: string }): strin
   const loc = locationLike ?? (typeof window !== 'undefined' ? window.location : undefined)
   if (!loc) return ''
   const pathname = loc.pathname || '/'
-  const match = pathname.match(/^(.*?)\/(?:shell(?:\/|$)|admin(?:\/|$)|p\/[^/]+(?:\/|$))/)
+  const match = pathname.match(
+    /^(.*?)\/(?:shell(?:\/|$)|admin(?:\/|$)|my(?:\/|$)|p\/[^/]+(?:\/|$))/,
+  )
   if (match) {
     const prefix = match[1] ?? ''
     return prefix.replace(/\/+$/, '')
@@ -268,6 +270,7 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
   const autoFlushDelayMs = options.autoFlushDelayMs ?? 500
 
   let cachedMe: { user: MortixAccount | null; fetchedAt: number } | null = null
+  let meInFlight: Promise<MortixAccount | null> | null = null
   let flushInFlight: Promise<MortixSyncFlushResult> | null = null
   let autoFlushTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -291,10 +294,7 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
     })
   }
 
-  async function fetchMe(force = false): Promise<MortixAccount | null> {
-    if (!force && cachedMe && Date.now() - cachedMe.fetchedAt < ME_CACHE_TTL_MS) {
-      return cachedMe.user
-    }
+  async function doFetchMe(): Promise<MortixAccount | null> {
     try {
       const res = await apiFetch('/api/auth/me', { cache: 'no-store' })
       if (!res.ok) {
@@ -309,6 +309,18 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
       // 离线时保留已有缓存，避免误判为未登录
       return cachedMe?.user ?? null
     }
+  }
+
+  function fetchMe(force = false): Promise<MortixAccount | null> {
+    if (!force && cachedMe && Date.now() - cachedMe.fetchedAt < ME_CACHE_TTL_MS) {
+      return Promise.resolve(cachedMe.user)
+    }
+    if (meInFlight) return meInFlight
+    const task = doFetchMe().finally(() => {
+      meInFlight = null
+    })
+    meInFlight = task
+    return task
   }
 
   function markLoggedOut(): void {
