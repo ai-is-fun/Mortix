@@ -11,6 +11,7 @@ import {
   buildPwaHelperScript,
   getAppScopePath,
   injectPwaHeadTags,
+  MORTIX_RUNTIME_FILE,
   normalizeBasePath,
   parseAppRoute,
   renderCacheMissingPage,
@@ -22,6 +23,7 @@ declare const __MORTIX_SHELL_VERSION__: string
 declare const __MORTIX_APP_VERSION__: string
 declare const __MORTIX_BUILD_ID__: string
 declare const __MORTIX_PRECACHE_URLS__: string[]
+declare const __MORTIX_RUNTIME_JS__: string
 
 const sw = self as unknown as ServiceWorkerGlobalScope
 
@@ -29,6 +31,7 @@ const SHELL_VERSION = typeof __MORTIX_SHELL_VERSION__ === 'string' ? __MORTIX_SH
 const APP_VERSION = typeof __MORTIX_APP_VERSION__ === 'string' ? __MORTIX_APP_VERSION__ : '0.0.0'
 const BUILD_ID = typeof __MORTIX_BUILD_ID__ === 'string' ? __MORTIX_BUILD_ID__ : 'dev'
 const PRECACHE_RELS = Array.isArray(__MORTIX_PRECACHE_URLS__) ? __MORTIX_PRECACHE_URLS__ : []
+const RUNTIME_JS = typeof __MORTIX_RUNTIME_JS__ === 'string' ? __MORTIX_RUNTIME_JS__ : ''
 const SHELL_CACHE_NAME = `${MORTIX_SHELL_CACHE_PREFIX}${SHELL_VERSION}`
 
 const SCOPE_URL = sw.registration?.scope ?? new URL('./', sw.location.href).toString()
@@ -176,6 +179,16 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
 
     if (parsed.relPath === '_mortix_pwa_helper.js') {
       return new Response(buildPwaHelperScript(record, SCOPE_PATH), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+
+    if (parsed.relPath === MORTIX_RUNTIME_FILE) {
+      return new Response(RUNTIME_JS, {
         status: 200,
         headers: {
           'Content-Type': 'application/javascript; charset=utf-8',

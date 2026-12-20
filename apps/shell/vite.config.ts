@@ -9,6 +9,34 @@ import { defineConfig, type Plugin } from 'vite'
 import pkg from './package.json'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
+const sdkClientEntry = path.resolve(shellRoot, '../../packages/sdk/src/client.ts')
+
+async function buildMortixRuntimeScript(): Promise<string> {
+  const importPath = path.relative(shellRoot, sdkClientEntry).split(path.sep).join('/')
+  const specifier = importPath.startsWith('.') ? importPath : `./${importPath}`
+  const result = await esbuild({
+    stdin: {
+      contents: `
+import { createMortixApp } from ${JSON.stringify(specifier)};
+const script = document.currentScript;
+const appId = script && script.dataset ? script.dataset.appId : undefined;
+const runtime = createMortixApp({ appId });
+window.Mortix = runtime;
+window.mortix = runtime;
+`,
+      resolveDir: shellRoot,
+      loader: 'ts',
+      sourcefile: 'mortix-runtime.ts',
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    minify: true,
+    target: 'es2020',
+    platform: 'browser',
+  })
+  return result.outputFiles[0]?.text ?? ''
+}
 
 async function collectDistFiles(dir: string, baseDir: string, acc: string[] = []): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -78,6 +106,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
 
         if (pathname === '/sw.js') {
           try {
+            const runtimeJs = await buildMortixRuntimeScript()
             const result = await esbuild({
               entryPoints: [swEntry],
               bundle: true,
@@ -89,6 +118,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
                 __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
                 __MORTIX_BUILD_ID__: JSON.stringify('dev'),
                 __MORTIX_PRECACHE_URLS__: JSON.stringify([]),
+                __MORTIX_RUNTIME_JS__: JSON.stringify(runtimeJs),
               },
             })
             const code = result.outputFiles[0]?.text ?? ''
@@ -205,6 +235,8 @@ function mortixShellSwPlugin(buildId: string): Plugin {
       }
       const shellVersion = `${pkg.version}-${hash.digest('hex').slice(0, 10)}`
 
+      const runtimeJs = await buildMortixRuntimeScript()
+
       await esbuild({
         entryPoints: [swEntry],
         outfile: path.join(outDir, 'sw.js'),
@@ -217,6 +249,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
           __MORTIX_BUILD_ID__: JSON.stringify(buildId),
           __MORTIX_PRECACHE_URLS__: JSON.stringify(precacheUrls),
+          __MORTIX_RUNTIME_JS__: JSON.stringify(runtimeJs),
         },
       })
     },

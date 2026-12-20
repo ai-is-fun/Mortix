@@ -151,9 +151,13 @@ describe('SW virtual-host helpers', () => {
     const patched = injectPwaHeadTags(rawHtml, sampleRecord)
     expect(patched).not.toContain('/old-manifest.json')
     expect(patched).toContain('<base href="/p/quick-notes/">')
+    expect(patched).toContain(
+      '<script src="/p/quick-notes/_mortix_runtime.js" data-app-id="quick-notes"></script>',
+    )
     expect(patched).toContain('<link rel="manifest" href="/p/quick-notes/manifest.webmanifest">')
     expect(patched).toContain('<link rel="apple-touch-icon" href="/p/quick-notes/icons/icon-192.png">')
     expect(patched).toContain('<script src="/p/quick-notes/_mortix_pwa_helper.js" defer></script>')
+    expect(patched.indexOf('_mortix_runtime.js')).toBeLessThan(patched.indexOf('<title>Notes</title>'))
   })
 
   it('escapes appId safely and respects basePath and mobile viewport in uninstalled page', () => {

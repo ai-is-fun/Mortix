@@ -10,6 +10,7 @@ export interface ParsedAppRoute {
 const APP_ROUTE_RE = /^p\/([a-z0-9][a-z0-9-]{1,48})(\/.*)?$/
 
 export const MORTIX_APP_META_FILE = '_mortix_app_meta.json'
+export const MORTIX_RUNTIME_FILE = '_mortix_runtime.js'
 
 export function buildLegacyFallbackRecord(
   appId: string,
@@ -180,6 +181,7 @@ export function injectPwaHeadTags(
 
   const injection = [
     `<base href="${escapeHtml(scope)}">`,
+    `<script src="${escapeHtml(scope)}${MORTIX_RUNTIME_FILE}" data-app-id="${escapeHtml(record.id)}"></script>`,
     `<link rel="manifest" href="${escapeHtml(scope)}manifest.webmanifest">`,
     `<link rel="icon" href="${escapeHtml(anyIcon)}">`,
     `<link rel="apple-touch-icon" href="${escapeHtml(png192)}">`,
@@ -190,11 +192,11 @@ export function injectPwaHeadTags(
     `<script src="${escapeHtml(scope)}_mortix_pwa_helper.js" defer></script>`,
   ].join('\n    ')
 
-  if (/<\/head>/i.test(cleaned)) {
-    return cleaned.replace(/<\/head>/i, `    ${injection}\n  </head>`)
-  }
   if (/<head[^>]*>/i.test(cleaned)) {
     return cleaned.replace(/<head[^>]*>/i, (m) => `${m}\n    ${injection}`)
+  }
+  if (/<\/head>/i.test(cleaned)) {
+    return cleaned.replace(/<\/head>/i, `    ${injection}\n  </head>`)
   }
   if (/<body[^>]*>/i.test(cleaned)) {
     return cleaned.replace(/<body[^>]*>/i, (m) => `<head>\n    ${injection}\n  </head>\n  ${m}`)
