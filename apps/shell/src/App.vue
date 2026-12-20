@@ -992,6 +992,7 @@ onBeforeUnmount(() => {
   <div v-show="!activeApp" class="shell-layout">
     <TopBar
       :theme-mode="themeMode"
+      :landing="route === 'home'"
       :user="currentUser"
       :auth-loading="!authInitialized"
       :checking-updates="autoCheckingUpdates"

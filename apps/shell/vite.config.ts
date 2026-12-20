@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { build as esbuild } from 'esbuild'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import pkg from './package.json'
 
 const shellRoot = path.dirname(fileURLToPath(import.meta.url))
@@ -93,7 +93,11 @@ async function serve404Html(
   }
 }
 
-function mortixShellSwPlugin(buildId: string): Plugin {
+function resolveHomeMode(raw: string | undefined): 'intro' | 'apps' {
+  return raw === 'my' || raw === 'apps' ? 'apps' : 'intro'
+}
+
+function mortixShellSwPlugin(buildId: string, homeMode: 'intro' | 'apps'): Plugin {
   const swEntry = path.resolve(shellRoot, 'src/sw/sw.ts')
   let outDir = path.resolve(shellRoot, 'dist')
 
@@ -129,6 +133,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
                 __MORTIX_BUILD_ID__: JSON.stringify('dev'),
                 __MORTIX_PRECACHE_URLS__: JSON.stringify([]),
                 __MORTIX_RUNTIME_JS__: JSON.stringify(runtimeJs),
+                __MORTIX_HOME_MODE__: JSON.stringify(homeMode),
               },
             })
             const code = result.outputFiles[0]?.text ?? ''
@@ -219,7 +224,7 @@ function mortixShellSwPlugin(buildId: string): Plugin {
       const files = (await collectDistFiles(outDir, outDir)).sort()
       const precacheUrls = Array.from(
         new Set([
-          '',
+          ...(homeMode === 'apps' ? [''] : []),
           'apps/',
           ...files.filter(
             (rel) =>
@@ -253,14 +258,17 @@ function mortixShellSwPlugin(buildId: string): Plugin {
           __MORTIX_BUILD_ID__: JSON.stringify(buildId),
           __MORTIX_PRECACHE_URLS__: JSON.stringify(precacheUrls),
           __MORTIX_RUNTIME_JS__: JSON.stringify(runtimeJs),
+          __MORTIX_HOME_MODE__: JSON.stringify(homeMode),
         },
       })
     },
   }
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   const buildId = command === 'build' ? `${pkg.version}-${Date.now().toString(36)}` : 'dev'
+  const env = loadEnv(mode, shellRoot, '')
+  const homeMode = resolveHomeMode(env.VITE_HOME_MODE)
 
   return {
     base: './',
@@ -268,7 +276,7 @@ export default defineConfig(({ command }) => {
       __MORTIX_APP_VERSION__: JSON.stringify(pkg.version),
       __MORTIX_BUILD_ID__: JSON.stringify(buildId),
     },
-    plugins: [vue(), mortixShellSwPlugin(buildId)],
+    plugins: [vue(), mortixShellSwPlugin(buildId, homeMode)],
     server: {
       host: true,
       port: 5173,

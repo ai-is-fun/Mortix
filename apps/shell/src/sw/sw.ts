@@ -6,7 +6,12 @@ import {
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
 import { autoUpdateAppIfEnabled } from './app-updater.js'
 import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
-import { shouldBypassShellResourceCache } from './cache-policy.js'
+import {
+  isLandingShellPagePath,
+  isShellPageCacheable,
+  shouldBypassShellResourceCache,
+  type ShellHomeMode,
+} from './cache-policy.js'
 import {
   buildAppWebManifest,
   buildPwaHelperScript,
@@ -25,12 +30,14 @@ declare const __MORTIX_APP_VERSION__: string
 declare const __MORTIX_BUILD_ID__: string
 declare const __MORTIX_PRECACHE_URLS__: string[]
 declare const __MORTIX_RUNTIME_JS__: string
+declare const __MORTIX_HOME_MODE__: string
 
 const sw = self as unknown as ServiceWorkerGlobalScope
 
 const SHELL_VERSION = typeof __MORTIX_SHELL_VERSION__ === 'string' ? __MORTIX_SHELL_VERSION__ : 'dev'
 const APP_VERSION = typeof __MORTIX_APP_VERSION__ === 'string' ? __MORTIX_APP_VERSION__ : '0.0.0'
 const BUILD_ID = typeof __MORTIX_BUILD_ID__ === 'string' ? __MORTIX_BUILD_ID__ : 'dev'
+const HOME_MODE: ShellHomeMode = __MORTIX_HOME_MODE__ === 'apps' ? 'apps' : 'intro'
 const PRECACHE_RELS = Array.isArray(__MORTIX_PRECACHE_URLS__) ? __MORTIX_PRECACHE_URLS__ : []
 const RUNTIME_JS = typeof __MORTIX_RUNTIME_JS__ === 'string' ? __MORTIX_RUNTIME_JS__ : ''
 const SHELL_CACHE_NAME = `${MORTIX_SHELL_CACHE_PREFIX}${SHELL_VERSION}`
@@ -338,6 +345,18 @@ async function handleShellRequest(
   relPath: string,
   onBackgroundTask?: (task: Promise<void>) => void,
 ): Promise<Response> {
+  // Landing 介绍页（/）不进入 PWA 缓存，仅网络直取；离线时返回 503
+  if (HOME_MODE === 'intro' && isLandingShellPagePath(relPath)) {
+    try {
+      return await fetch(request)
+    } catch {
+      return new Response('Mortix offline resource unavailable', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      })
+    }
+  }
+
   // Dev mode: network-first with fallback
   if (PRECACHE_RELS.length === 0) {
     try {
@@ -405,7 +424,7 @@ async function handleShellRequest(
 
   try {
     const networkRes = await fetch(request)
-    if (networkRes.ok && isShellPagePath(relPath)) {
+    if (networkRes.ok && isShellPagePath(relPath) && isShellPageCacheable(relPath, HOME_MODE)) {
       await cacheShellPage(cache, normalizedRel, networkRes.clone())
     }
     return networkRes

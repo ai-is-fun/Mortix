@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { withBase } from '../core/base-url.js'
 import { navigateTo } from '../core/router.js'
-import { SHELL_APP_VERSION } from '../core/pwa.js'
 
 const features = [
   {
@@ -91,8 +90,6 @@ const steps = [
         </div>
         <div class="hero-meta">
           <span>纯前端 · 无需后端即可离线使用</span>
-          <span class="meta-sep">·</span>
-          <span>当前版本 v{{ SHELL_APP_VERSION }}</span>
         </div>
       </div>
 
@@ -241,7 +238,7 @@ const steps = [
     </section>
 
     <footer class="landing-footer">
-      <span>Mortix v{{ SHELL_APP_VERSION }} · 轻量纯前端 Web-App 插件容器</span>
+      <span>Mortix · 轻量纯前端 Web-App 插件容器</span>
       <a href="https://github.com/ai-is-fun/Mortix" target="_blank" rel="noopener">GitHub</a>
     </footer>
   </div>

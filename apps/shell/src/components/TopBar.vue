@@ -15,6 +15,7 @@ const props = defineProps<{
   themeMode: ThemeMode
   user: MortixAccount | null
   authLoading: boolean
+  landing?: boolean
   checkingUpdates?: boolean
   updateCount?: number
 }>()
@@ -174,7 +175,12 @@ onBeforeUnmount(() => {
         <img :src="logoSrc" alt="Mortix" class="brand-logo" width="28" height="28" />
         <span class="brand-text">
           <span class="brand-name">Mortix</span>
-          <span id="shell-version-badge" class="version-pill" :title="`Mortix v${shellVersion}`">
+          <span
+            v-if="!landing"
+            id="shell-version-badge"
+            class="version-pill"
+            :title="`Mortix v${shellVersion}`"
+          >
             v{{ shellVersion }}
           </span>
           <span
@@ -191,7 +197,7 @@ onBeforeUnmount(() => {
 
       <div class="topbar-actions">
         <button
-          v-if="canInstallShell"
+          v-if="canInstallShell && !landing"
           id="btn-install-shell"
           type="button"
           class="btn btn-sm btn-primary"
@@ -200,6 +206,7 @@ onBeforeUnmount(() => {
           安装<span class="install-brand-suffix"> Mortix</span>
         </button>
         <button
+          v-if="!landing"
           id="btn-check-app-updates"
           type="button"
           class="icon-btn update-check-btn"
@@ -291,7 +298,7 @@ onBeforeUnmount(() => {
           </svg>
         </button>
 
-        <div ref="accountMenuRef" class="account-menu">
+        <div v-if="!landing" ref="accountMenuRef" class="account-menu">
           <button
             v-if="user"
             id="btn-account-menu"
@@ -340,7 +347,7 @@ onBeforeUnmount(() => {
   </header>
 
   <Teleport to="body">
-    <template v-if="accountMenuOpen && user">
+    <template v-if="!landing && accountMenuOpen && user">
       <div
         class="account-menu-backdrop"
         @click="closeAccountMenu"
