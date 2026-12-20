@@ -6,7 +6,7 @@ export interface Env {
   ADMIN_PASSWORD?: string
   ALLOW_REGISTRATION?: string
   SESSION_TTL_DAYS?: string
-  URL_META_FALLBACK_ENDPOINT?: string
+  URL_META_PROXY?: string
 }
 
 export type UserRole = 'admin' | 'installer' | 'user'

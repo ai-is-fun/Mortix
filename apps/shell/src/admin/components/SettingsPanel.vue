@@ -17,6 +17,8 @@ const allowOverride = ref(false)
 const allowValue = ref(true)
 const ttlOverride = ref(false)
 const ttlValue = ref<number | string>(30)
+const proxyOverride = ref(false)
+const proxyValue = ref('')
 
 function applyState(data: SystemSettingsResponse) {
   state.value = data
@@ -25,6 +27,22 @@ function applyState(data: SystemSettingsResponse) {
     data.overrides.allowRegistration ?? data.envDefaults.allowRegistration
   ttlOverride.value = data.overrides.sessionTtlDays !== null
   ttlValue.value = data.overrides.sessionTtlDays ?? data.envDefaults.sessionTtlDays
+  proxyOverride.value = data.overrides.urlMetaProxy !== null
+  proxyValue.value =
+    data.overrides.urlMetaProxy ?? data.envDefaults.urlMetaProxy ?? ''
+}
+
+function parseProxyTemplate(raw: string): string | null {
+  const template = raw.trim()
+  if (!template || template.length > 512) return null
+  if (!template.includes('{url}')) return null
+  try {
+    const probe = new URL(template.replaceAll('{url}', 'https://example.com/'))
+    if (probe.protocol !== 'http:' && probe.protocol !== 'https:') return null
+  } catch {
+    return null
+  }
+  return template
 }
 
 async function load() {
@@ -50,11 +68,20 @@ async function handleSave() {
       return
     }
   }
+  let parsedProxy: string | null = null
+  if (proxyOverride.value) {
+    parsedProxy = parseProxyTemplate(proxyValue.value)
+    if (parsedProxy === null) {
+      error.value = '公共代理地址必须为包含 {url} 占位符的 http/https 地址'
+      return
+    }
+  }
   saving.value = true
   try {
     const data = await updateSettings({
       allowRegistration: allowOverride.value ? allowValue.value : null,
       sessionTtlDays: ttlOverride.value ? parsedTtl : null,
+      urlMetaProxy: proxyOverride.value ? parsedProxy : null,
     })
     applyState(data)
     emit('notify', '系统设置已保存', 'success')
@@ -74,6 +101,7 @@ async function handleReset() {
     const data = await updateSettings({
       allowRegistration: null,
       sessionTtlDays: null,
+      urlMetaProxy: null,
     })
     applyState(data)
     emit('notify', '已清除管理中心覆盖，恢复为环境变量默认值', 'success')
@@ -106,7 +134,7 @@ onMounted(() => {
       <div>
         <h1 class="page-title">系统设置</h1>
         <p class="page-subtitle">
-          在管理中心覆盖环境变量 ALLOW_REGISTRATION 与 SESSION_TTL_DAYS；未覆盖时自动回退到环境变量默认值。
+          在管理中心覆盖环境变量 ALLOW_REGISTRATION、SESSION_TTL_DAYS 与 URL_META_PROXY；未覆盖时自动回退到环境变量默认值。
         </p>
       </div>
       <div class="head-actions">
@@ -204,6 +232,51 @@ onMounted(() => {
           <p class="setting-meta">
             环境变量默认值：<strong>{{ state.envDefaults.sessionTtlDays }} 天</strong>
             <template v-if="!ttlOverride">；当前使用默认值</template>
+          </p>
+        </article>
+
+        <article class="surface-card setting-card">
+          <div class="setting-head">
+            <div>
+              <h2>在线网址信息代理</h2>
+              <p class="setting-desc">
+                配置可跨域代理任意请求的公共代理地址（例如 <code>https://any.paddings.cn/gh-proxy/{url}</code>）。
+                配置后前端会优先通过该代理直接抓取目标网页标题与描述，失败或未配置时再回退到 CF 后端。
+              </p>
+            </div>
+            <span class="badge setting-source" :class="sourceClass(state.sources.urlMetaProxy)">
+              {{ sourceLabel(state.sources.urlMetaProxy) }}
+            </span>
+          </div>
+
+          <label class="override-toggle">
+            <input
+              id="chk-override-url-meta-proxy"
+              v-model="proxyOverride"
+              type="checkbox"
+              :disabled="saving"
+            />
+            <span>在管理中心覆盖 <code>URL_META_PROXY</code></span>
+          </label>
+
+          <div class="setting-control" :class="{ disabled: !proxyOverride }">
+            <input
+              id="input-url-meta-proxy"
+              v-model="proxyValue"
+              type="url"
+              class="input"
+              placeholder="https://any.paddings.cn/gh-proxy/{url}"
+              :disabled="!proxyOverride || saving"
+            />
+            <p class="setting-meta proxy-help">
+              <code>{'{url}'}</code> 会被替换为完整目标网址，且代理需返回允许跨域的响应头（如 <code>Access-Control-Allow-Origin: *</code>）。
+            </p>
+          </div>
+
+          <p class="setting-meta">
+            环境变量默认值：
+            <strong>{{ state.envDefaults.urlMetaProxy || '未配置' }}</strong>
+            <template v-if="!proxyOverride">；当前使用默认值</template>
           </p>
         </article>
       </div>
@@ -363,6 +436,11 @@ onMounted(() => {
 
 .setting-meta strong {
   color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.proxy-help {
+  margin-top: 8px;
 }
 
 .settings-actions {

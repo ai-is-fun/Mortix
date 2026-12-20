@@ -113,6 +113,7 @@ export async function getSettings(): Promise<SystemSettingsResponse> {
 export async function updateSettings(input: {
   allowRegistration?: boolean | null
   sessionTtlDays?: number | null
+  urlMetaProxy?: string | null
 }): Promise<SystemSettingsResponse> {
   const data = await request<{ ok: boolean } & SystemSettingsResponse>('/api/admin/settings', {
     method: 'PUT',

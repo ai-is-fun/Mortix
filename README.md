@@ -166,7 +166,8 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/apps/:id/package.zip` | 应用安装包（受授权校验保护） |
 | `GET` | `/api/apps/:id/icon` | 应用图标 |
 | `GET/PUT` | `/api/launcher/order` | 读取 / 保存当前登录用户的启动台应用排序（需登录） |
-| `GET` | `/api/url-meta?url=` | 服务端抓取目标网页的 `title` / `description` / `iconUrl` / `siteName`（仅限公网 http/https，含 SSRF 防护；直连失败或目标返回 5xx 时自动回退到非 CF 中转） |
+| `GET` | `/api/url-meta?url=` | 服务端抓取目标网页的 `title` / `description` / `iconUrl` / `siteName`（仅限公网 http/https，含 SSRF 防护） |
+| `GET` | `/api/url-meta/config` | 公开读取当前生效的在线网址信息代理模板（`urlMetaProxy`，未配置时为 `null`） |
 | `POST` | `/api/sync/push` | 批量推送变更信封（需登录） |
 | `GET` | `/api/sync/pull?appId=&sinceSeq=&limit=` | 增量拉取变更（需登录） |
 | `POST` | `/api/deploy/apps` / `/api/deploy/apps/:id` | 使用用户 Deploy Token（`Authorization: Bearer <token>`）上传新应用或更新指定应用 |
@@ -179,7 +180,7 @@ await mortix.sync.resolveConflict(conflicts[0].id, 'keep-local')
 | `GET` | `/api/admin/sync` | 查看用户同步数据概览（按 user_id + app_id 聚合） |
 | `GET` | `/api/admin/sync/records` | 查看同步当前记录（支持 `userId` / `appId` / `collection` 过滤与分页） |
 | `GET` | `/api/admin/sync/changes` | 查看同步变更历史（支持 `userId` / `appId` / `collection` 过滤与分页） |
-| `GET/PUT` | `/api/admin/settings` | 查看/覆盖系统设置（`allowRegistration`、`sessionTtlDays`，传 `null` 恢复环境变量默认） |
+| `GET/PUT` | `/api/admin/settings` | 查看/覆盖系统设置（`allowRegistration`、`sessionTtlDays`、`urlMetaProxy`，传 `null` 恢复环境变量默认） |
 
 ### Deploy Token 与 GitHub Actions 直接发版
 
@@ -313,8 +314,8 @@ pnpm test
 
 - `ADMIN_PASSWORD`：管理中心管理员登录密码（必需，避免使用弱密码）
 - 可选普通变量：`ADMIN_USERNAME`（默认 `admin`）、`ALLOW_REGISTRATION`（设 `false` 关闭自助注册）、`SESSION_TTL_DAYS`（默认 `30`）
-- 可选变量 `URL_META_FALLBACK_ENDPOINT`：自动获取在线网址元数据时，直接抓取失败（如 Worker 访问同属 Cloudflare 的目标域名返回 522）所使用的备用中转接口，默认 `https://api.microlink.io/?url={url}`（`{url}` 会被替换为 URL 编码后的目标地址，可换为自建的兼容 JSON 接口）；设为 `off` 可关闭回退
-- 这两个配置也可登录后在「用户菜单 → 管理中心 → 系统设置」页面中覆盖并保存到 D1，重复保存可随时清除覆盖恢复环境变量默认值
+- 可选变量 `URL_META_PROXY`：在线网址应用的公共代理模板（须为包含 `{url}` 占位符的 http/https 地址，如 `https://any.paddings.cn/gh-proxy/{url}`），`{url}` 会被替换为完整目标网址。配置后前端会优先通过该代理直接抓取目标页面信息，失败或未配置时回退到 CF 后端 `/api/url-meta`；也可在「用户菜单 → 管理中心 → 系统设置」中覆盖
+- 以上配置也可登录后在「用户菜单 → 管理中心 → 系统设置」页面中覆盖并保存到 D1，重复保存可随时清除覆盖恢复环境变量默认值
 
 首次访问 `/api/*`（打开 Shell 或 `/apps/` 即可）会自动建表并写入管理员账号。若未配置 `ADMIN_PASSWORD`，首个注册账号会自动成为管理员。
 

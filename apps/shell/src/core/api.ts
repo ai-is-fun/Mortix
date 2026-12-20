@@ -1,6 +1,9 @@
 import { ref } from 'vue'
 import type { MortixAccount } from '@mortix/sdk'
 import { getMortixBasePath, rebaseDeploymentUrl } from './base-url.js'
+import type { UrlMetaResult } from './url-meta.js'
+
+export type { UrlMetaResult }
 
 export type CloudAppVisibility = 'public' | 'protected' | 'private'
 
@@ -182,14 +185,12 @@ export async function fetchCloudApps(): Promise<CloudApp[]> {
   return Array.isArray(data.apps) ? data.apps.map(normalizeCloudAppUrls) : []
 }
 
-export interface UrlMetaResult {
-  url: string
-  title: string | null
-  description: string | null
-  iconUrl: string | null
-  siteName?: string | null
-}
-
 export async function fetchUrlMeta(url: string): Promise<UrlMetaResult> {
   return apiJson<UrlMetaResult>(`/api/url-meta?url=${encodeURIComponent(url)}`)
+}
+
+export async function fetchUrlMetaProxyConfig(): Promise<string | null> {
+  const data = await apiJson<{ ok: boolean; urlMetaProxy?: string | null }>('/api/url-meta/config')
+  const proxy = typeof data.urlMetaProxy === 'string' ? data.urlMetaProxy.trim() : ''
+  return proxy || null
 }

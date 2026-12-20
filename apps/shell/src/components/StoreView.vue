@@ -11,13 +11,16 @@ import {
   currentUser,
   fetchCloudApps,
   fetchUrlMeta,
+  fetchUrlMetaProxyConfig,
   normalizeCloudAppUrls,
   type CloudApp,
   type CloudAppVisibility,
+  type UrlMetaResult,
 } from '../core/api.js'
 import { withBase } from '../core/base-url.js'
 import { deleteRegistry, saveRegistry, type RegistryRecord } from '../core/db.js'
 import { installIframeApp } from '../core/iframe-apps.js'
+import { fetchUrlMetaViaProxy } from '../core/url-meta.js'
 import {
   fetchManifestPreview,
   formatBytes,
@@ -97,12 +100,24 @@ const metaHint = ref<string | null>(null)
 let lastFetchedMetaUrl = ''
 let metaRequestSeq = 0
 const lastAutoMeta = ref({ name: '', description: '', iconUrl: '' })
+let cachedUrlMetaProxy: string | null | undefined
+
+async function resolveUrlMetaProxy(): Promise<string | null> {
+  if (cachedUrlMetaProxy !== undefined) return cachedUrlMetaProxy
+  try {
+    cachedUrlMetaProxy = await fetchUrlMetaProxyConfig()
+  } catch {
+    cachedUrlMetaProxy = null
+  }
+  return cachedUrlMetaProxy
+}
 
 function openWebAppModal() {
   webAppError.value = null
   metaError.value = null
   metaHint.value = null
   lastFetchedMetaUrl = ''
+  cachedUrlMetaProxy = undefined
   showWebAppModal.value = true
 }
 
@@ -147,7 +162,18 @@ async function handleFetchUrlMeta(force: boolean) {
   metaError.value = null
   metaHint.value = null
   try {
-    const meta = await fetchUrlMeta(targetKey)
+    let meta: UrlMetaResult | null = null
+    const proxyTemplate = await resolveUrlMetaProxy()
+    if (proxyTemplate && seq === metaRequestSeq) {
+      try {
+        meta = await fetchUrlMetaViaProxy(proxyTemplate, targetKey)
+      } catch {
+        meta = null
+      }
+    }
+    if (!meta) {
+      meta = await fetchUrlMeta(targetKey)
+    }
     if (seq !== metaRequestSeq) return
     lastFetchedMetaUrl = targetKey
 

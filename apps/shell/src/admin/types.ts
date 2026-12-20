@@ -134,6 +134,7 @@ export type SettingSource = 'database' | 'env' | 'default'
 export interface SystemSettings {
   allowRegistration: boolean
   sessionTtlDays: number
+  urlMetaProxy: string
 }
 
 export interface SystemSettingsResponse {
@@ -141,11 +142,13 @@ export interface SystemSettingsResponse {
   sources: {
     allowRegistration: SettingSource
     sessionTtlDays: SettingSource
+    urlMetaProxy: SettingSource
   }
   envDefaults: SystemSettings
   overrides: {
     allowRegistration: boolean | null
     sessionTtlDays: number | null
+    urlMetaProxy: string | null
   }
 }
 
