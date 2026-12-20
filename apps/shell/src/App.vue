@@ -18,6 +18,12 @@ import {
 import { route, navigateTo } from './core/router.js'
 import { isIframeApp } from './core/app-mode.js'
 import {
+  getAppHomeUrl,
+  isAppHomeLocation,
+  navigateSameOriginFrameToHome,
+  readSameOriginFrameLocation,
+} from './core/app-back.js'
+import {
   getAutoUpdateApps,
   listInstalledApps,
   listRegistries,
@@ -78,6 +84,9 @@ const registries = ref<RegistryRecord[]>([])
 const activeApp = ref<InstalledAppRecord | null>(null)
 const openApps = ref<InstalledAppRecord[]>([])
 const appIframes = new Map<string, HTMLIFrameElement>()
+const iframeLoadCleanups = new Map<HTMLIFrameElement, () => void>()
+const iframeNavigationStates = new Map<string, { loaded: boolean; atHome: boolean }>()
+const viewportRefs = new Map<string, { reloadFrame: () => void }>()
 const launcherOrder = ref<string[]>([])
 let launcherOrderSeq = 0
 const showDiscoverModal = ref(false)
@@ -135,6 +144,22 @@ function hostMenuCacheKey(app: InstalledAppRecord): string {
 
 function appFrameKey(app: InstalledAppRecord): string {
   return `${app.id}:${app.manifest.version}`
+}
+
+function setViewportRef(app: InstalledAppRecord, el: unknown) {
+  const key = appFrameKey(app)
+  if (el && typeof (el as { reloadFrame?: unknown }).reloadFrame === 'function') {
+    viewportRefs.set(key, el as { reloadFrame: () => void })
+  } else {
+    viewportRefs.delete(key)
+  }
+}
+
+function cleanupIframeLoadListener(iframe: HTMLIFrameElement) {
+  const cleanup = iframeLoadCleanups.get(iframe)
+  if (!cleanup) return
+  cleanup()
+  iframeLoadCleanups.delete(iframe)
 }
 
 function clearHostMenuDetectionTimer() {
@@ -330,12 +355,44 @@ function closeActiveApp() {
   syncUrlWithApp(null)
 }
 
+function handleActiveAppSystemBack(app: InstalledAppRecord): boolean {
+  if (typeof window === 'undefined') return false
+  const key = appFrameKey(app)
+  const iframe = appIframes.get(key)
+  if (!iframe) return false
+  const homeUrl = getAppHomeUrl(app, window.location.href)
+  const location = readSameOriginFrameLocation(iframe, window.location.origin)
+  if (location) {
+    if (isAppHomeLocation(location, homeUrl)) return false
+    return navigateSameOriginFrameToHome(iframe, homeUrl)
+  }
+  if (!isIframeApp(app)) return false
+  const navState = iframeNavigationStates.get(key)
+  if (!navState || navState.atHome) return false
+  navState.atHome = true
+  const viewport = viewportRefs.get(key)
+  if (viewport) {
+    viewport.reloadFrame()
+  } else {
+    try {
+      iframe.src = homeUrl
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
 function handlePopState() {
   if (typeof window === 'undefined') return
   const requestedAppId =
     route.value === 'apps' ? new URLSearchParams(window.location.search).get('app') : null
   if (!requestedAppId) {
     if (activeApp.value) {
+      if (handleActiveAppSystemBack(activeApp.value)) {
+        syncUrlWithApp(activeApp.value.id, 'push')
+        return
+      }
       hostBridge.attach(null, null)
       resetHostMenuState()
       activeApp.value = null
@@ -356,15 +413,40 @@ function handlePopState() {
   }
 }
 
+function registerIframeNavigationTracking(key: string, iframe: HTMLIFrameElement) {
+  cleanupIframeLoadListener(iframe)
+  const state = { loaded: false, atHome: true }
+  iframeNavigationStates.set(key, state)
+  const onLoad = () => {
+    if (iframeNavigationStates.get(key) !== state) return
+    if (!state.loaded) {
+      state.loaded = true
+      state.atHome = true
+      return
+    }
+    state.atHome = false
+  }
+  iframe.addEventListener('load', onLoad)
+  iframeLoadCleanups.set(iframe, () => iframe.removeEventListener('load', onLoad))
+}
+
 function handleIframeReady(app: InstalledAppRecord, iframe: HTMLIFrameElement | null) {
   const key = appFrameKey(app)
   const prev = appIframes.get(key) ?? null
   if (iframe) {
-    if (prev && prev !== iframe) hostBridge.detach(prev)
-    appIframes.set(key, iframe)
+    if (prev !== iframe) {
+      if (prev) {
+        cleanupIframeLoadListener(prev)
+        hostBridge.detach(prev)
+      }
+      appIframes.set(key, iframe)
+      registerIframeNavigationTracking(key, iframe)
+    }
   } else if (prev) {
+    cleanupIframeLoadListener(prev)
     hostBridge.detach(prev)
     appIframes.delete(key)
+    iframeNavigationStates.delete(key)
   }
   if (!activeApp.value) return
   if (hostMenuCacheKey(activeApp.value) !== hostMenuCacheKey(app)) return
@@ -851,6 +933,7 @@ onBeforeUnmount(() => {
     v-for="openedApp in openApps"
     v-show="activeApp?.id === openedApp.id"
     :key="`${openedApp.id}:${openedApp.manifest.version}`"
+    :ref="(el) => setViewportRef(openedApp, el)"
     :app="openedApp"
     :all-apps="installedApps"
     :active="activeApp?.id === openedApp.id"

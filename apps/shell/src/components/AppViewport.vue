@@ -167,6 +167,8 @@ function reloadFrame() {
   menuOpen.value = false
 }
 
+defineExpose({ reloadFrame })
+
 function handleInstallFromMenu() {
   menuOpen.value = false
   emit('installDesktop', props.app)
