@@ -30,6 +30,7 @@ export const canInstallShell = ref(false)
 export const isStandalone = ref(false)
 export const isIos = ref(false)
 export const shellUpdate = ref<ShellUpdateState>({ phase: 'idle', message: '' })
+export const shellUpdateReady = ref(false)
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null
 let initialized = false
@@ -38,6 +39,30 @@ let swRegistration: ServiceWorkerRegistration | null = null
 let lastUpdateCheckAt = 0
 let updateCheckInFlight: Promise<void> | null = null
 let updateController: ShellUpdateController | null = null
+let shellUpdateReadyResolved = false
+let resolveShellUpdateReady: (() => void) | null = null
+const shellUpdateReadyPromise = new Promise<void>((resolve) => {
+  resolveShellUpdateReady = resolve
+})
+
+function markShellUpdateReady(): void {
+  if (shellUpdateReadyResolved) return
+  shellUpdateReadyResolved = true
+  shellUpdateReady.value = true
+  resolveShellUpdateReady?.()
+  resolveShellUpdateReady = null
+}
+
+export function waitForShellUpdateCheck(): Promise<void> {
+  return shellUpdateReadyPromise
+}
+
+export function isShellUpdatePending(): boolean {
+  const state = shellUpdate.value
+  if (state.phase === 'downloading' || state.phase === 'activating') return true
+  if (state.phase === 'updated' && !state.autoReloadSuppressed) return true
+  return false
+}
 
 export function refreshRuntimeCapabilities(): RuntimeCapabilityCheck {
   const result = detectRuntimeCapabilities({ swError: swError.value })
@@ -231,6 +256,9 @@ export async function initPwa(): Promise<void> {
       initialHasController,
       onStateChange: (state) => {
         shellUpdate.value = state
+        if (state.phase === 'updated' || state.phase === 'error' || state.phase === 'idle') {
+          markShellUpdateReady()
+        }
       },
       reload: () => window.location.reload(),
       pingControllerInfo: () => pingControllerInfo(300),
@@ -258,14 +286,27 @@ export async function initPwa(): Promise<void> {
         swReady.value = true
         swControlled.value = Boolean(navigator.serviceWorker.controller)
         refreshRuntimeCapabilities()
+        await Promise.race([
+          reg.update().catch(() => undefined),
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, 10_000)
+          }),
+        ])
+        updateController?.syncRegistration(reg)
+        if (!isShellUpdatePending()) {
+          markShellUpdateReady()
+        }
       } catch (err) {
         swError.value = err instanceof Error ? err.message : String(err)
         refreshRuntimeCapabilities()
         console.error('[Mortix] Service Worker 注册失败:', err)
+        markShellUpdateReady()
       }
     })()
 
     await swInitPromise
+  } else {
+    markShellUpdateReady()
   }
 }
 

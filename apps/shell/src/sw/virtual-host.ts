@@ -271,6 +271,15 @@ export function buildPwaHelperScript(
   var shellUpdateCheckInFlight = false;
   var shellNoticeEl = null;
   var shellTrackedWorkers = [];
+  var SHELL_STARTUP_WAIT_MS = 30000;
+  var SHELL_APP_UPDATE_WAIT_MS = 30000;
+  var shellStartupFinish = null;
+  var shellRegistrationResolve = null;
+  var shellRegistrationPromise = new Promise(function (resolve) {
+    shellRegistrationResolve = resolve;
+  });
+  var appUpdateInFlight = false;
+  var pendingShellUpdateVersion = null;
 
   function ensureShellNotice() {
     if (shellNoticeEl && shellNoticeEl.parentNode) return shellNoticeEl;
@@ -427,6 +436,16 @@ export function buildPwaHelperScript(
       if (shellReloadScheduled) return;
       if (info && info.buildId && shellBuildId && info.buildId === shellBuildId) {
         clearShellNotice();
+        if (shellStartupFinish) shellStartupFinish({ updated: false, version: '' });
+        return;
+      }
+      var targetVersion = info && info.appVersion && info.appVersion !== shellVersion ? info.appVersion : '';
+      if (shellStartupFinish) {
+        shellStartupFinish({ updated: true, version: targetVersion });
+        return;
+      }
+      if (appUpdateInFlight) {
+        pendingShellUpdateVersion = targetVersion;
         return;
       }
       var lastReload = readShellReloadGuard();
@@ -439,7 +458,6 @@ export function buildPwaHelperScript(
         return;
       }
       shellReloadScheduled = true;
-      var targetVersion = info && info.appVersion && info.appVersion !== shellVersion ? info.appVersion : '';
       showShellNotice(
         targetVersion
           ? 'Mortix 已更新至 v' + targetVersion + '，即将自动刷新页面...'
@@ -544,9 +562,13 @@ export function buildPwaHelperScript(
             if (reg.installing) trackShellWorker(reg.installing);
           });
         }
-        syncShellRegistration(reg);
-      }).catch(function () {});
-    } catch (e) {}
+        if (shellRegistrationResolve) shellRegistrationResolve(reg);
+      }).catch(function () {
+        if (shellRegistrationResolve) shellRegistrationResolve(null);
+      });
+    } catch (e) {
+      if (shellRegistrationResolve) shellRegistrationResolve(null);
+    }
     window.addEventListener('online', function () { checkShellUpdate(); });
     window.addEventListener('focus', function () { checkShellUpdate(); });
     window.addEventListener('pageshow', function (ev) {
@@ -557,6 +579,8 @@ export function buildPwaHelperScript(
         if (document.visibilityState === 'visible') checkShellUpdate();
       });
     }
+  } else {
+    if (shellRegistrationResolve) shellRegistrationResolve(null);
   }
 
   var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
@@ -572,39 +596,210 @@ export function buildPwaHelperScript(
     } catch (e) {}
   }
 
-  function requestAutoUpdateCheck() {
-    if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-    if (typeof MessageChannel === 'undefined') return;
-    var sent = false;
-    function send(worker) {
-      if (sent || !worker) return;
-      sent = true;
-      var channel = new MessageChannel();
-      var timer = setTimeout(function () {
-        try { channel.port1.close(); } catch (e) {}
-      }, 120000);
-      channel.port1.onmessage = function (ev) {
-        clearTimeout(timer);
-        var data = ev.data;
-        if (!data || data.type !== 'MORTIX_APP_UPDATE_RESULT' || data.appId !== appId) return;
-        if (!data.updated) return;
-        showUpdateNotice(data.version || '');
-        setTimeout(function () { window.location.reload(); }, 600);
-      };
-      try {
-        worker.postMessage({ type: 'CHECK_APP_UPDATE', appId: appId }, [channel.port2]);
-      } catch (e) {
-        clearTimeout(timer);
-      }
-    }
-    try {
-      navigator.serviceWorker.ready.then(function (reg) {
-        send(navigator.serviceWorker.controller || (reg && reg.active));
-      }).catch(function () {});
-    } catch (e) {}
+  function scheduleReload(delayMs, isShellUpdate) {
+    if (shellReloadScheduled) return;
+    shellReloadScheduled = true;
+    shellReloadTimer = setTimeout(function () {
+      shellReloadTimer = null;
+      if (isShellUpdate) writeShellReloadGuard(Date.now());
+      window.location.reload();
+    }, delayMs);
   }
 
-  requestAutoUpdateCheck();
+  function checkShellUpdateOnStartup(reg) {
+    return new Promise(function (resolve) {
+      if (!reg || !shellHasController) {
+        resolve({ updated: false, version: '' });
+        return;
+      }
+      var settled = false;
+      var timer = null;
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        if (shellStartupFinish === finish) shellStartupFinish = null;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        resolve(result);
+      }
+      shellStartupFinish = finish;
+      timer = setTimeout(function () {
+        finish({ updated: false, version: '' });
+      }, SHELL_STARTUP_WAIT_MS);
+
+      function watchWorker(worker) {
+        if (!worker || typeof worker.addEventListener !== 'function') return;
+        worker.addEventListener('statechange', function () {
+          if (worker.state === 'redundant' && !settled) {
+            showShellError();
+            finish({ updated: false, version: '' });
+          }
+        });
+      }
+
+      function inspectWorker(worker, isWaiting) {
+        if (!worker) return;
+        if (isWaiting) {
+          showShellProgressNotice('Mortix 新版本已下载，正在应用更新...');
+          if (typeof worker.postMessage === 'function') {
+            try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+          }
+          trackShellWorker(worker, true);
+        } else {
+          trackShellWorker(worker);
+        }
+        watchWorker(worker);
+      }
+
+      inspectWorker(reg.installing, false);
+      inspectWorker(reg.waiting, true);
+
+      var task;
+      try {
+        task = reg.update();
+      } catch (e) {
+        finish({ updated: false, version: '' });
+        return;
+      }
+      Promise.resolve(task).then(function () {
+        if (settled) return;
+        if (reg.installing || reg.waiting) {
+          inspectWorker(reg.installing, false);
+          inspectWorker(reg.waiting, true);
+          return;
+        }
+        finish({ updated: false, version: '' });
+      }, function () {
+        finish({ updated: false, version: '' });
+      });
+    });
+  }
+
+  function requestAppAutoUpdateCheck(suppressNotice) {
+    return new Promise(function (resolve) {
+      var empty = { updated: false, version: '' };
+      if (!('serviceWorker' in navigator) || !window.isSecureContext || typeof MessageChannel === 'undefined') {
+        resolve(empty);
+        return;
+      }
+      var done = false;
+      var channel = null;
+      var timer = null;
+      function finish(result) {
+        if (done) return;
+        done = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        try { if (channel && channel.port1) channel.port1.close(); } catch (e) {}
+        resolve(result || empty);
+      }
+      timer = setTimeout(function () {
+        finish(empty);
+      }, SHELL_APP_UPDATE_WAIT_MS);
+      navigator.serviceWorker.ready.then(function (reg) {
+        if (done) return;
+        var worker = navigator.serviceWorker.controller || (reg && reg.active);
+        if (!worker) {
+          finish(empty);
+          return;
+        }
+        channel = new MessageChannel();
+        channel.port1.onmessage = function (ev) {
+          var data = ev.data;
+          if (!data || data.type !== 'MORTIX_APP_UPDATE_RESULT' || data.appId !== appId) return;
+          var result = {
+            updated: Boolean(data.updated),
+            version: data.version || ''
+          };
+          if (result.updated && !suppressNotice) {
+            showUpdateNotice(result.version);
+          }
+          finish(result);
+        };
+        try {
+          worker.postMessage({ type: 'CHECK_APP_UPDATE', appId: appId }, [channel.port2]);
+        } catch (e) {
+          finish(empty);
+        }
+      }).catch(function () {
+        finish(empty);
+      });
+    });
+  }
+
+  function startUpdateFlow() {
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+    shellRegistrationPromise.then(function (reg) {
+      return checkShellUpdateOnStartup(reg);
+    }).then(function (shellResult) {
+      var shellUpdated = Boolean(shellResult && shellResult.updated);
+      var shellTargetVersion = shellResult && shellResult.version ? shellResult.version : '';
+      if (shellUpdated) {
+        showShellNotice(
+          shellTargetVersion
+            ? 'Mortix 已更新至 v' + shellTargetVersion + '，正在检查应用更新...'
+            : 'Mortix 已更新，正在检查应用更新...'
+        );
+      }
+      appUpdateInFlight = true;
+      return requestAppAutoUpdateCheck(shellUpdated).then(function (appResult) {
+        appUpdateInFlight = false;
+        if (pendingShellUpdateVersion !== null) {
+          shellUpdated = true;
+          if (!shellTargetVersion && pendingShellUpdateVersion) {
+            shellTargetVersion = pendingShellUpdateVersion;
+          }
+          pendingShellUpdateVersion = null;
+        }
+        return {
+          shellUpdated: shellUpdated,
+          shellTargetVersion: shellTargetVersion,
+          appUpdated: Boolean(appResult && appResult.updated)
+        };
+      }, function () {
+        appUpdateInFlight = false;
+        return {
+          shellUpdated: shellUpdated,
+          shellTargetVersion: shellTargetVersion,
+          appUpdated: false
+        };
+      });
+    }).then(function (result) {
+      if (!result) return;
+      if (!result.shellUpdated && !result.appUpdated) return;
+      if (result.appUpdated && !result.shellUpdated) {
+        scheduleReload(600, false);
+        return;
+      }
+      var lastReload = readShellReloadGuard();
+      if (lastReload !== null && Date.now() - lastReload < SHELL_RELOAD_GUARD_MS) {
+        showShellNotice(
+          'Mortix 已更新到最新版本，请刷新页面以应用',
+          '立即刷新',
+          reloadNowForShellUpdate
+        );
+        return;
+      }
+      var message;
+      if (result.appUpdated) {
+        message = result.shellTargetVersion
+          ? 'Mortix 已更新至 v' + result.shellTargetVersion + '，应用也已更新，即将自动刷新页面...'
+          : 'Mortix 与应用已更新，即将自动刷新页面...';
+      } else {
+        message = result.shellTargetVersion
+          ? 'Mortix 已更新至 v' + result.shellTargetVersion + '，即将自动刷新页面...'
+          : 'Mortix 更新成功，即将自动刷新页面...';
+      }
+      showShellNotice(message);
+      scheduleReload(SHELL_AUTO_RELOAD_DELAY_MS, true);
+    }).catch(function () {});
+  }
+
+  startUpdateFlow();
 
   if (isStandalone) return;
 

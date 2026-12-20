@@ -213,7 +213,7 @@ describe('SW virtual-host helpers', () => {
   it('requests auto-update from the service worker before the standalone early return', () => {
     const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/')
     const standaloneReturnIdx = script.indexOf('if (isStandalone) return;')
-    const requestCallIdx = script.indexOf('requestAutoUpdateCheck();')
+    const requestCallIdx = script.indexOf('startUpdateFlow();')
     const requestDefIdx = script.indexOf("type: 'CHECK_APP_UPDATE'")
     const resultDefIdx = script.indexOf('MORTIX_APP_UPDATE_RESULT')
 
@@ -275,6 +275,8 @@ function createPwaHelperHarness(options?: {
   initialController?: boolean
   buildId?: string
   version?: string
+  shellUpdateAvailable?: boolean
+  appUpdate?: { updated: boolean; version?: string }
 }) {
   const buildId = options?.buildId ?? '0.3.0-abc'
   const version = options?.version ?? '0.3.0'
@@ -296,7 +298,14 @@ function createPwaHelperHarness(options?: {
 
   const makeEl = (): Record<string, any> => ({
     id: '',
-    textContent: '',
+    _textContent: '',
+    get textContent() {
+      return this._textContent
+    },
+    set textContent(value: string) {
+      this._textContent = value
+      this.children.length = 0
+    },
     style: { cssText: '' },
     children: [] as Array<Record<string, any>>,
     parentNode: null as Record<string, any> | null,
@@ -369,22 +378,42 @@ function createPwaHelperHarness(options?: {
     }
   }
 
+  const messages: Array<{ type?: string; appId?: string }> = []
   const controller = {
-    postMessage(message: { type?: string } | null, transfer?: FakePort[]) {
+    postMessage(message: { type?: string; appId?: string } | null, transfer?: FakePort[]) {
+      if (message) messages.push(message)
       if (message?.type === 'PING' && transfer?.[0]) {
         transfer[0].postMessage({ type: 'PONG', ...controllerInfo })
+      } else if (message?.type === 'CHECK_APP_UPDATE' && transfer?.[0]) {
+        const appUpdate = options?.appUpdate ?? { updated: false }
+        transfer[0].postMessage({
+          type: 'MORTIX_APP_UPDATE_RESULT',
+          appId: message.appId,
+          updated: appUpdate.updated,
+          version: appUpdate.version ?? '',
+        })
       }
     },
   }
 
+  let updateWorker: Record<string, any> | null = null
   const registration: Record<string, any> = {
+    active: controller,
     installing: null,
     waiting: null,
     addEventListener(type: string, fn: () => void) {
       ;(regListeners[type] ||= []).push(fn)
     },
     update: vi.fn(async () => {
-      for (const fn of regListeners.updatefound ?? []) fn()
+      if (options?.shellUpdateAvailable && !updateWorker) {
+        updateWorker = {
+          state: 'installing',
+          postMessage: vi.fn(),
+          addEventListener() {},
+        }
+        registration.installing = updateWorker
+        for (const fn of regListeners.updatefound ?? []) fn()
+      }
     }),
   }
 
@@ -416,6 +445,7 @@ function createPwaHelperHarness(options?: {
     reload,
     storage,
     body,
+    messages,
     windowListeners,
     documentListeners,
     swListeners,
@@ -423,9 +453,9 @@ function createPwaHelperHarness(options?: {
       controllerInfo = next
     },
     async flush() {
-      await Promise.resolve()
-      await Promise.resolve()
-      await Promise.resolve()
+      for (let i = 0; i < 50; i++) {
+        await Promise.resolve()
+      }
     },
   }
 }
@@ -443,12 +473,62 @@ describe('PWA helper shell updates in standalone sub-app pages', () => {
   it('checks the shell Service Worker for updates when the page resumes', async () => {
     const h = createPwaHelperHarness()
     await h.flush()
-    expect(h.registration.update).not.toHaveBeenCalled()
+    expect(h.registration.update).toHaveBeenCalledTimes(1)
 
     vi.advanceTimersByTime(5001)
     for (const fn of h.documentListeners.visibilitychange ?? []) fn()
     await h.flush()
-    expect(h.registration.update).toHaveBeenCalledTimes(1)
+    expect(h.registration.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('updates the shell first, then the app, and reloads only once when both have updates', async () => {
+    const h = createPwaHelperHarness({
+      shellUpdateAvailable: true,
+      appUpdate: { updated: true, version: '0.2.0' },
+    })
+    await h.flush()
+
+    expect(h.messages.some((m) => m.type === 'CHECK_APP_UPDATE')).toBe(false)
+    const progressNotice = h.body.children.find(
+      (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
+    )
+    expect(progressNotice?.children[0]?.textContent).toBe('发现 Mortix 新版本，正在下载更新...')
+
+    h.setControllerInfo({ appVersion: '0.4.0', buildId: '0.4.0-xyz' })
+    for (const fn of h.swListeners.controllerchange ?? []) fn()
+    await h.flush()
+
+    expect(h.messages.some((m) => m.type === 'CHECK_APP_UPDATE')).toBe(true)
+    expect(h.body.children.find((c: Record<string, any>) => c.id === 'mortix-update-notice')).toBeUndefined()
+    const notice = h.body.children.find(
+      (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
+    )
+    expect(notice?.children[0]?.textContent).toBe(
+      'Mortix 已更新至 v0.4.0，应用也已更新，即将自动刷新页面...',
+    )
+
+    await vi.advanceTimersByTimeAsync(1599)
+    expect(h.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('updates the app directly when the shell has no update', async () => {
+    const h = createPwaHelperHarness({
+      appUpdate: { updated: true, version: '0.2.0' },
+    })
+    await h.flush()
+
+    expect(h.messages.some((m) => m.type === 'CHECK_APP_UPDATE')).toBe(true)
+    const appNotice = h.body.children.find(
+      (c: Record<string, any>) => c.id === 'mortix-update-notice',
+    )
+    expect(appNotice?.textContent).toBe('应用已更新到 v0.2.0，正在刷新…')
+
+    await vi.advanceTimersByTimeAsync(599)
+    expect(h.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
   it('notifies and auto-reloads when a new shell Service Worker takes control', async () => {

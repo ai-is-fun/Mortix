@@ -26,7 +26,13 @@ import {
   type AppUpdateCheckResult,
   type InstallProgress,
 } from './core/installer.js'
-import { initPwa, runtimeCapabilities, waitForServiceWorkerReady } from './core/pwa.js'
+import {
+  initPwa,
+  isShellUpdatePending,
+  runtimeCapabilities,
+  waitForServiceWorkerReady,
+  waitForShellUpdateCheck,
+} from './core/pwa.js'
 import { flushAllAppOutbox } from './core/sync.js'
 import { initTheme, resolvedTheme, setThemeMode, themeMode } from './core/theme.js'
 import { pushToast } from './core/toasts.js'
@@ -201,6 +207,8 @@ function canCheckAppUpdate(app: InstalledAppRecord): boolean {
 
 async function checkAllInstalledUpdates() {
   if (route.value !== 'my' || myTab.value !== 'launcher') return
+  await waitForShellUpdateCheck()
+  if (route.value !== 'my' || myTab.value !== 'launcher' || isShellUpdatePending()) return
   const candidates = installedApps.value.filter(canCheckAppUpdate)
   const seq = ++autoUpdateCheckSeq
   if (candidates.length === 0) {
@@ -280,6 +288,8 @@ async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResu
 async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> {
   if (!autoUpdateApps.value[app.id] || !canCheckAppUpdate(app)) return
   if (autoUpdatingIds.value.includes(app.id)) return
+  await waitForShellUpdateCheck()
+  if (isShellUpdatePending()) return
   const cached = availableUpdates.value[app.id]
   if (cached && cached.hasUpdate && cached.currentVersion === app.manifest.version) {
     await autoUpdateApp(app, cached)
