@@ -131,6 +131,94 @@ describe('host bridge host menu', () => {
     bridge.destroy()
   })
 
+  it('routes background iframe RPCs and broadcasts theme changes to all attached apps', async () => {
+    const win = createFakeWindow()
+    vi.stubGlobal('window', win)
+
+    const onHostMenuOpen = vi.fn()
+    const bridge = createHostBridge({
+      onToast: vi.fn(),
+      getTheme: () => 'dark',
+      onHostMenuOpen,
+    })
+
+    const firstWindow = { postMessage: vi.fn() }
+    const secondWindow = { postMessage: vi.fn() }
+    const firstIframe = { contentWindow: firstWindow } as unknown as HTMLIFrameElement
+    const secondIframe = { contentWindow: secondWindow } as unknown as HTMLIFrameElement
+    const secondApp: InstalledAppRecord = { ...demoApp, id: 'second-app' }
+
+    bridge.attach(firstIframe, demoApp)
+    bridge.attach(secondIframe, secondApp)
+
+    win.dispatchMessage({
+      source: firstWindow,
+      data: {
+        channel: MORTIX_RPC_CHANNEL,
+        type: 'request',
+        requestId: 'bg_1',
+        method: 'theme.get',
+      } satisfies RpcRequest,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const response = firstWindow.postMessage.mock.calls[0]?.[0] as RpcResponse
+    expect(response).toMatchObject({
+      type: 'response',
+      requestId: 'bg_1',
+      ok: true,
+      result: 'dark',
+    })
+
+    win.dispatchMessage({
+      source: firstWindow,
+      data: {
+        channel: MORTIX_RPC_CHANNEL,
+        type: 'event',
+        event: 'host-menu-open',
+        payload: {},
+      } satisfies RpcEvent,
+    })
+    expect(onHostMenuOpen).not.toHaveBeenCalled()
+
+    win.dispatchMessage({
+      source: secondWindow,
+      data: {
+        channel: MORTIX_RPC_CHANNEL,
+        type: 'event',
+        event: 'host-menu-open',
+        payload: {},
+      } satisfies RpcEvent,
+    })
+    expect(onHostMenuOpen).toHaveBeenCalledTimes(1)
+
+    bridge.notifyThemeChange('light')
+    expect(firstWindow.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: 'theme-change', payload: { theme: 'light' } }),
+      'https://mortix.test',
+    )
+    expect(secondWindow.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: 'theme-change', payload: { theme: 'light' } }),
+      'https://mortix.test',
+    )
+
+    bridge.detach(firstIframe)
+    firstWindow.postMessage.mockClear()
+    win.dispatchMessage({
+      source: firstWindow,
+      data: {
+        channel: MORTIX_RPC_CHANNEL,
+        type: 'request',
+        requestId: 'bg_2',
+        method: 'theme.get',
+      } satisfies RpcRequest,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(firstWindow.postMessage).not.toHaveBeenCalled()
+
+    bridge.destroy()
+  })
+
   it('ignores messages from other origins or sources', () => {
     const win = createFakeWindow()
     vi.stubGlobal('window', win)

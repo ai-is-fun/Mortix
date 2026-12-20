@@ -76,6 +76,8 @@ const HOST_MENU_DETECTION_TIMEOUT_MS = 1200
 const installedApps = ref<InstalledAppRecord[]>([])
 const registries = ref<RegistryRecord[]>([])
 const activeApp = ref<InstalledAppRecord | null>(null)
+const openApps = ref<InstalledAppRecord[]>([])
+const appIframes = new Map<string, HTMLIFrameElement>()
 const launcherOrder = ref<string[]>([])
 let launcherOrderSeq = 0
 const showDiscoverModal = ref(false)
@@ -98,6 +100,7 @@ const hostMenuRequest = ref<{
 let hostMenuRequestSeq = 0
 let hostMenuDetectionTimer: ReturnType<typeof setTimeout> | null = null
 const hostMenuUnsupportedKeys = new Set<string>()
+const hostMenuSupportedKeys = new Set<string>()
 const availableUpdates = ref<Record<string, AppUpdateCheckResult>>({})
 const autoCheckingUpdates = ref(false)
 const autoUpdateApps = ref<Record<string, boolean>>({})
@@ -130,6 +133,10 @@ function hostMenuCacheKey(app: InstalledAppRecord): string {
   return `${app.id}@${app.manifest.version}`
 }
 
+function appFrameKey(app: InstalledAppRecord): string {
+  return `${app.id}:${app.manifest.version}`
+}
+
 function clearHostMenuDetectionTimer() {
   if (hostMenuDetectionTimer === null) return
   clearTimeout(hostMenuDetectionTimer)
@@ -149,10 +156,13 @@ function markHostMenuUnsupported(app: InstalledAppRecord) {
 }
 
 function primeHostMenuStateForApp(app: InstalledAppRecord) {
+  const key = hostMenuCacheKey(app)
   hostMenuStatus.value =
-    isIframeApp(app) || hostMenuUnsupportedKeys.has(hostMenuCacheKey(app))
+    isIframeApp(app) || hostMenuUnsupportedKeys.has(key)
       ? 'unsupported'
-      : 'pending'
+      : hostMenuSupportedKeys.has(key)
+        ? 'supported'
+        : 'pending'
 }
 
 function startHostMenuDetection(app: InstalledAppRecord) {
@@ -174,8 +184,11 @@ const hostBridge = createHostBridge({
   onToast: (message, variant) => pushToast(message, variant),
   getTheme: () => resolvedTheme.value,
   onHostMenuRegister: (app) => {
+    const key = hostMenuCacheKey(app)
+    hostMenuUnsupportedKeys.delete(key)
+    hostMenuSupportedKeys.add(key)
+    if (!activeApp.value || hostMenuCacheKey(activeApp.value) !== key) return
     clearHostMenuDetectionTimer()
-    hostMenuUnsupportedKeys.delete(hostMenuCacheKey(app))
     hostMenuStatus.value = 'supported'
   },
   onHostMenuOpen: (anchor, view = 'menu') => {
@@ -185,11 +198,59 @@ const hostBridge = createHostBridge({
   },
 })
 
+function ensureOpenApp(app: InstalledAppRecord) {
+  const index = openApps.value.findIndex((item) => item.id === app.id)
+  if (index === -1) {
+    openApps.value = [...openApps.value, app]
+    return
+  }
+  if (openApps.value[index] !== app) {
+    const next = [...openApps.value]
+    next[index] = app
+    openApps.value = next
+  }
+}
+
+function removeOpenApp(appId: string) {
+  const next = openApps.value.filter((app) => app.id !== appId)
+  if (next.length !== openApps.value.length) {
+    openApps.value = next
+  }
+  for (const keys of [hostMenuUnsupportedKeys, hostMenuSupportedKeys]) {
+    for (const key of [...keys]) {
+      if (key.startsWith(`${appId}@`)) keys.delete(key)
+    }
+  }
+}
+
+function syncOpenApps(apps: InstalledAppRecord[]) {
+  const byId = new Map(apps.map((app) => [app.id, app]))
+  let changed = false
+  const next: InstalledAppRecord[] = []
+  for (const open of openApps.value) {
+    const latest = byId.get(open.id)
+    if (!latest) {
+      changed = true
+      continue
+    }
+    if (latest !== open) changed = true
+    next.push(latest)
+  }
+  if (changed) openApps.value = next
+}
+
 async function reloadApps() {
-  installedApps.value = await listInstalledApps()
+  const apps = await listInstalledApps()
+  installedApps.value = apps
+  syncOpenApps(apps)
   if (activeApp.value) {
-    const refreshed = installedApps.value.find((a) => a.id === activeApp.value?.id) ?? null
-    activeApp.value = refreshed
+    const refreshed = apps.find((a) => a.id === activeApp.value?.id) ?? null
+    if (!refreshed) {
+      closeActiveApp()
+    } else {
+      activeApp.value = refreshed
+      attachActiveHostBridge()
+    }
   }
 }
 
@@ -212,6 +273,36 @@ function syncUrlWithApp(appId: string | null, mode: 'push' | 'replace' | 'none' 
   }
 }
 
+function attachActiveHostBridge() {
+  const app = activeApp.value
+  if (!app) {
+    hostBridge.attach(null, null)
+    return
+  }
+  if (isIframeApp(app)) {
+    hostBridge.attach(null, null)
+    return
+  }
+  const iframe = appIframes.get(appFrameKey(app))
+  if (!iframe) {
+    hostBridge.attach(null, null)
+    return
+  }
+  hostBridge.attach(iframe, app)
+  if (hostMenuStatus.value === 'pending') {
+    startHostMenuDetection(app)
+  }
+}
+
+function activateApp(app: InstalledAppRecord, historyMode: 'push' | 'replace' | 'none') {
+  resetHostMenuState()
+  ensureOpenApp(app)
+  activeApp.value = app
+  primeHostMenuStateForApp(app)
+  syncUrlWithApp(app.id, historyMode)
+  attachActiveHostBridge()
+}
+
 async function openApp(
   app: InstalledAppRecord,
   options?: { history?: 'push' | 'replace' | 'none' },
@@ -228,10 +319,7 @@ async function openApp(
     }
   }
   const historyMode = options?.history ?? (activeApp.value ? 'replace' : 'push')
-  resetHostMenuState()
-  activeApp.value = app
-  primeHostMenuStateForApp(app)
-  syncUrlWithApp(app.id, historyMode)
+  activateApp(app, historyMode)
   void maybeAutoUpdateOpenedApp(app)
 }
 
@@ -257,10 +345,7 @@ function handlePopState() {
   if (activeApp.value?.id === requestedAppId) return
   const found = installedApps.value.find((a) => a.id === requestedAppId)
   if (found) {
-    hostBridge.attach(null, null)
-    resetHostMenuState()
-    activeApp.value = found
-    primeHostMenuStateForApp(found)
+    activateApp(found, 'none')
   } else {
     syncUrlWithApp(null, 'replace')
     if (activeApp.value) {
@@ -271,23 +356,38 @@ function handlePopState() {
   }
 }
 
-function handleIframeReady(iframe: HTMLIFrameElement | null) {
-  resetHostMenuState()
-  if (!activeApp.value) {
-    hostBridge.attach(null, null)
-    return
+function handleIframeReady(app: InstalledAppRecord, iframe: HTMLIFrameElement | null) {
+  const key = appFrameKey(app)
+  const prev = appIframes.get(key) ?? null
+  if (iframe) {
+    if (prev && prev !== iframe) hostBridge.detach(prev)
+    appIframes.set(key, iframe)
+  } else if (prev) {
+    hostBridge.detach(prev)
+    appIframes.delete(key)
   }
-  if (isIframeApp(activeApp.value)) {
-    hostMenuStatus.value = 'unsupported'
-    hostBridge.attach(null, null)
-    return
-  }
+  if (!activeApp.value) return
+  if (hostMenuCacheKey(activeApp.value) !== hostMenuCacheKey(app)) return
   if (!iframe) {
     hostBridge.attach(null, null)
     return
   }
-  hostBridge.attach(iframe, activeApp.value)
-  startHostMenuDetection(activeApp.value)
+  if (prev !== iframe) {
+    hostMenuSupportedKeys.delete(hostMenuCacheKey(app))
+    if (!isIframeApp(app) && !hostMenuUnsupportedKeys.has(hostMenuCacheKey(app))) {
+      clearHostMenuDetectionTimer()
+      hostMenuStatus.value = 'pending'
+    }
+  }
+  if (isIframeApp(app)) {
+    hostMenuStatus.value = 'unsupported'
+    hostBridge.attach(null, null)
+    return
+  }
+  hostBridge.attach(iframe, app)
+  if (hostMenuStatus.value === 'pending') {
+    startHostMenuDetection(app)
+  }
 }
 
 async function handleAppInstalled(record: InstalledAppRecord) {
@@ -584,6 +684,7 @@ async function confirmUninstall(clearData: boolean) {
     if (activeApp.value?.id === target.id) {
       closeActiveApp()
     }
+    removeOpenApp(target.id)
     await uninstallApp(target.id, { clearData })
     if (availableUpdates.value[target.id]) {
       const next = { ...availableUpdates.value }
@@ -747,20 +848,22 @@ onBeforeUnmount(() => {
 
 <template>
   <AppViewport
-    v-if="activeApp"
-    :key="`${activeApp.id}:${activeApp.manifest.version}`"
-    :app="activeApp"
+    v-for="openedApp in openApps"
+    v-show="activeApp?.id === openedApp.id"
+    :key="`${openedApp.id}:${openedApp.manifest.version}`"
+    :app="openedApp"
     :all-apps="installedApps"
+    :active="activeApp?.id === openedApp.id"
     :shell-header-visible="shellHeaderVisible"
-    :host-menu-request="hostMenuRequest"
+    :host-menu-request="activeApp?.id === openedApp.id ? hostMenuRequest : null"
     @back="closeActiveApp"
     @switch-app="openApp"
     @install-desktop="installGuideApp = $event"
     @uninstall="uninstallTarget = $event"
-    @iframe-ready="handleIframeReady"
+    @iframe-ready="handleIframeReady(openedApp, $event)"
   />
 
-  <div v-else class="shell-layout">
+  <div v-show="!activeApp" class="shell-layout">
     <TopBar
       :theme-mode="themeMode"
       :user="currentUser"

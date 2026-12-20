@@ -9,6 +9,7 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   allApps: InstalledAppRecord[]
+  active?: boolean
   shellHeaderVisible?: boolean
   hostMenuRequest?: {
     id: number
@@ -96,10 +97,22 @@ watch(
 )
 
 watch(
+  () => props.active,
+  (active) => {
+    if (active === false) {
+      menuOpen.value = false
+      hostMenuOpen.value = false
+      hostMenuFromMenu.value = false
+      hostMenuAnchor.value = null
+    }
+  },
+)
+
+watch(
   () => props.hostMenuRequest?.id,
   () => {
     const request = props.hostMenuRequest
-    if (!request) return
+    if (!request || props.active === false) return
     hostMenuAnchor.value = request.anchor ?? null
     hostMenuView.value = request.view ?? 'menu'
     hostMenuFromMenu.value = false

@@ -28,6 +28,7 @@ export interface HostBridgeOptions {
 
 export interface HostBridge {
   attach(iframe: HTMLIFrameElement | null, app: InstalledAppRecord | null): void
+  detach(iframe: HTMLIFrameElement): void
   notifyThemeChange(theme: ResolvedTheme): void
   destroy(): void
 }
@@ -61,6 +62,7 @@ export function sanitizeHostMenuAnchor(input: unknown): MortixHostMenuAnchor | u
 export function createHostBridge(options: HostBridgeOptions): HostBridge {
   let currentIframe: HTMLIFrameElement | null = null
   let currentApp: InstalledAppRecord | null = null
+  const attachedIframes = new Map<HTMLIFrameElement, InstalledAppRecord>()
 
   function sendResponse(
     targetWindow: WindowProxy,
@@ -199,17 +201,29 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     }
   }
 
+  function findAttachedApp(source: MessageEventSource | null): InstalledAppRecord | null {
+    if (!source) return null
+    for (const [iframe, app] of attachedIframes) {
+      if (iframe.contentWindow === source) return app
+    }
+    return null
+  }
+
   const onMessage = (event: MessageEvent) => {
     if (event.origin !== window.location.origin) return
-    if (!currentIframe?.contentWindow || event.source !== currentIframe.contentWindow) return
-    if (!currentApp) return
+    const app = findAttachedApp(event.source)
+    if (!app) return
 
     const data = event.data as RpcRequest | RpcEvent | undefined
     if (!data || typeof data !== 'object') return
     if (data.channel !== MORTIX_RPC_CHANNEL) return
 
+    const isActiveSource =
+      Boolean(currentIframe?.contentWindow) && event.source === currentIframe?.contentWindow
+
     if (data.type === 'event') {
       if (data.event === 'host-menu-open') {
+        if (!isActiveSource || !currentApp) return
         const view: MortixHostMenuView =
           data.payload?.view === 'switcher' ? 'switcher' : 'menu'
         options.onHostMenuOpen?.(sanitizeHostMenuAnchor(data.payload?.anchor), view)
@@ -220,7 +234,6 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     if (typeof data.requestId !== 'string') return
 
     const sourceWindow = event.source as WindowProxy
-    const app = currentApp
 
     void handleRpc(data, app)
       .then((result) => {
@@ -243,19 +256,36 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     attach(iframe, app) {
       currentIframe = iframe
       currentApp = app
+      if (iframe && app) {
+        attachedIframes.set(iframe, app)
+      }
+    },
+    detach(iframe) {
+      attachedIframes.delete(iframe)
+      if (currentIframe === iframe) {
+        currentIframe = null
+        currentApp = null
+      }
     },
     notifyThemeChange(theme) {
-      if (!currentIframe?.contentWindow) return
       const ev: RpcEvent = {
         channel: MORTIX_RPC_CHANNEL,
         type: 'event',
         event: 'theme-change',
         payload: { theme },
       }
-      currentIframe.contentWindow.postMessage(ev, window.location.origin)
+      const targets = new Set<WindowProxy>()
+      for (const iframe of attachedIframes.keys()) {
+        if (iframe.contentWindow) targets.add(iframe.contentWindow)
+      }
+      if (currentIframe?.contentWindow) targets.add(currentIframe.contentWindow)
+      for (const target of targets) {
+        target.postMessage(ev, window.location.origin)
+      }
     },
     destroy() {
       window.removeEventListener('message', onMessage)
+      attachedIframes.clear()
       currentIframe = null
       currentApp = null
     },
