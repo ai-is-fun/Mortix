@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import draggable from 'vuedraggable/src/vuedraggable'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
@@ -30,7 +31,6 @@ const emit = defineEmits<{
 
 const query = ref('')
 const draggingId = ref<string | null>(null)
-const dragOrderIds = ref<string[] | null>(null)
 
 interface ContextMenuState {
   appId: string
@@ -51,22 +51,15 @@ const filteredApps = computed(() => {
   )
 })
 
-const displayApps = computed(() => {
-  if (!dragOrderIds.value) return filteredApps.value
-  const byId = new Map(filteredApps.value.map((app) => [app.id, app]))
-  const ordered: InstalledAppRecord[] = []
-  for (const id of dragOrderIds.value) {
-    const app = byId.get(id)
-    if (!app) continue
-    ordered.push(app)
-    byId.delete(id)
-  }
-  for (const app of filteredApps.value) {
-    if (!byId.has(app.id)) continue
-    ordered.push(app)
-    byId.delete(app.id)
-  }
-  return ordered
+const displayApps = computed<InstalledAppRecord[]>({
+  get: () => filteredApps.value,
+  set: (next) => {
+    if (!canDragNow()) return
+    emit(
+      'reorder',
+      next.map((app) => app.id),
+    )
+  },
 })
 
 const menuApp = computed<InstalledAppRecord | null>(() => {
@@ -169,24 +162,22 @@ function menuUninstall(app: InstalledAppRecord) {
   emit('uninstall', app)
 }
 
-interface PointerSession {
-  appId: string
-  pointerId: number
-  startX: number
-  startY: number
-  lastX: number
-  lastY: number
-  isTouch: boolean
-  dragging: boolean
-  longPressArmed: boolean
-  longPressTimer: ReturnType<typeof setTimeout> | null
-  targetEl: HTMLElement | null
-}
-
-let pointerSession: PointerSession | null = null
-let dragStartOrder: string[] | null = null
-const DRAG_THRESHOLD_PX = 6
-const LONG_PRESS_MS = 480
+const dragOptions = computed(() => ({
+  animation: 180,
+  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+  forceFallback: true,
+  fallbackOnBody: true,
+  fallbackTolerance: 4,
+  ghostClass: 'tile-ghost',
+  chosenClass: 'tile-chosen',
+  dragClass: 'tile-drag',
+  delay: 180,
+  delayOnTouchOnly: true,
+  touchStartThreshold: 5,
+  filter: '.tile-menu-btn',
+  preventOnFilter: false,
+  disabled: !canDragNow(),
+}))
 
 watch(
   () => props.editing,
@@ -195,165 +186,20 @@ watch(
       query.value = ''
     }
     closeContextMenu()
-    cancelPointerSession()
     draggingId.value = null
-    dragOrderIds.value = null
-    dragStartOrder = null
+    suppressClickUntil = 0
   },
 )
 
-function detachPointerListeners() {
-  if (typeof window === 'undefined') return
-  window.removeEventListener('pointermove', handleGlobalPointerMove)
-  window.removeEventListener('pointerup', handleGlobalPointerUp)
-  window.removeEventListener('pointercancel', handleGlobalPointerCancel)
+function handleDragStart(event: { item?: HTMLElement }) {
+  closeContextMenu()
+  draggingId.value = event.item?.dataset.appId ?? null
+  suppressClickUntil = Number.MAX_SAFE_INTEGER
 }
 
-function cancelPointerSession() {
-  if (pointerSession?.longPressTimer) {
-    clearTimeout(pointerSession.longPressTimer)
-  }
-  pointerSession = null
-  detachPointerListeners()
-}
-
-function beginDrag(session: PointerSession) {
-  if (!canDragNow()) return
-  session.dragging = true
-  draggingId.value = session.appId
-  dragStartOrder = props.apps.map((app) => app.id)
-  dragOrderIds.value = [...dragStartOrder]
-  startLongPressDragCapture(session)
-}
-
-function startLongPressDragCapture(session: PointerSession) {
-  if (!session.targetEl) return
-  try {
-    session.targetEl.setPointerCapture(session.pointerId)
-  } catch {
-    // 某些浏览器不支持指针捕获时仍可用全局事件完成拖拽
-  }
-}
-
-function handleTilePointerDown(app: InstalledAppRecord, event: PointerEvent) {
-  if (event.pointerType === 'mouse' && event.button !== 0) return
-  if (contextMenu.value) closeContextMenu()
-  cancelPointerSession()
-  suppressClickUntil = 0
-
-  const isTouch = event.pointerType === 'touch'
-  const session: PointerSession = {
-    appId: app.id,
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    lastX: event.clientX,
-    lastY: event.clientY,
-    isTouch,
-    dragging: false,
-    longPressArmed: false,
-    longPressTimer: null,
-    targetEl: (event.currentTarget as HTMLElement | null) ?? null,
-  }
-  if (isTouch) {
-    if (props.editing) {
-      session.longPressArmed = true
-      startLongPressDragCapture(session)
-    } else {
-      session.longPressTimer = setTimeout(() => {
-        session.longPressTimer = null
-        if (pointerSession !== session) return
-        session.longPressArmed = true
-        startLongPressDragCapture(session)
-      }, LONG_PRESS_MS)
-    }
-  } else {
-    startLongPressDragCapture(session)
-  }
-  pointerSession = session
-  window.addEventListener('pointermove', handleGlobalPointerMove)
-  window.addEventListener('pointerup', handleGlobalPointerUp)
-  window.addEventListener('pointercancel', handleGlobalPointerCancel)
-}
-
-function updateDragTarget(clientX: number, clientY: number) {
-  const currentId = draggingId.value
-  const order = dragOrderIds.value
-  if (!currentId || !order) return
-  const el = document.elementFromPoint(clientX, clientY)
-  const tile = el?.closest('[data-launcher-app-id]') as HTMLElement | null
-  const targetId = tile?.dataset.launcherAppId
-  if (!targetId || targetId === currentId) return
-  const from = order.indexOf(currentId)
-  const to = order.indexOf(targetId)
-  if (from < 0 || to < 0 || from === to) return
-  const next = [...order]
-  next.splice(from, 1)
-  next.splice(to, 0, currentId)
-  dragOrderIds.value = next
-}
-
-function handleGlobalPointerMove(event: PointerEvent) {
-  const session = pointerSession
-  if (!session || event.pointerId !== session.pointerId) return
-  session.lastX = event.clientX
-  session.lastY = event.clientY
-  if (!session.dragging) {
-    const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY)
-    if (distance <= DRAG_THRESHOLD_PX) return
-    if (session.isTouch) {
-      if (!session.longPressArmed) {
-        cancelPointerSession()
-        return
-      }
-      beginDrag(session)
-    } else {
-      if (!canDragNow()) return
-      beginDrag(session)
-    }
-    if (!session.dragging) return
-  }
-  event.preventDefault()
-  updateDragTarget(event.clientX, event.clientY)
-}
-
-function handleGlobalPointerUp(event: PointerEvent) {
-  const session = pointerSession
-  if (!session || event.pointerId !== session.pointerId) return
-  const wasDragging = session.dragging
-  const wasLongPress = session.longPressArmed
-  const nextOrder = dragOrderIds.value ? [...dragOrderIds.value] : null
-  const orderChanged = Boolean(
-    wasDragging &&
-      nextOrder &&
-      dragStartOrder &&
-      nextOrder.join('\u0000') !== dragStartOrder.join('\u0000'),
-  )
-  const appId = session.appId
-  cancelPointerSession()
+function handleDragEnd() {
   draggingId.value = null
-  dragOrderIds.value = null
-  dragStartOrder = null
-
-  if (wasDragging) {
-    suppressClickUntil = Date.now() + 400
-    if (orderChanged && nextOrder) {
-      emit('reorder', nextOrder)
-    }
-    return
-  }
-  if (session.isTouch && wasLongPress && !props.editing) {
-    suppressClickUntil = Date.now() + 500
-    const app = props.apps.find((item) => item.id === appId)
-    if (app) openContextMenu(app, event.clientX, event.clientY)
-  }
-}
-
-function handleGlobalPointerCancel() {
-  cancelPointerSession()
-  draggingId.value = null
-  dragOrderIds.value = null
-  dragStartOrder = null
+  suppressClickUntil = Date.now() + 300
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {
@@ -378,7 +224,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  cancelPointerSession()
   document.removeEventListener('keydown', handleDocumentKeydown)
   window.removeEventListener('resize', handleViewportChange)
   window.removeEventListener('scroll', handleViewportChange, true)
@@ -447,67 +292,71 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div
+      <draggable
+        v-model="displayApps"
+        item-key="id"
+        tag="div"
         class="launcher-grid"
         :class="{ 'is-dragging': draggingId, 'is-editing': editing }"
+        v-bind="dragOptions"
+        @start="handleDragStart"
+        @end="handleDragEnd"
       >
-        <div
-          v-for="app in displayApps"
-          :key="app.id"
-          class="launcher-tile"
-          draggable="false"
-          :class="{
-            dragging: draggingId === app.id,
-            'is-editing': editing,
-            'update-available': Boolean(updateVersions?.[app.id]),
-            'menu-open': contextMenu?.appId === app.id,
-          }"
-          :data-app-id="app.id"
-          :data-launcher-app-id="app.id"
-          role="button"
-          tabindex="0"
-          :aria-label="editing ? `${app.manifest.name}，拖动可调整顺序` : `打开 ${app.manifest.name}`"
-          @click="activateTile(app)"
-          @keydown.enter.prevent="activateTile(app)"
-          @keydown.space.prevent="activateTile(app)"
-          @contextmenu.prevent.stop="handleTileContextMenu(app, $event)"
-          @dragstart.prevent
-          @pointerdown="handleTilePointerDown(app, $event)"
-        >
-          <div class="tile-icon-wrap">
-            <AppIcon
-              :src="getAppIconSrc(app)"
-              :name="app.manifest.name"
-              :theme-color="app.manifest.themeColor"
-              :size="64"
-            />
-            <span
-              v-if="checkingAppId === app.id || autoUpdatingIds?.includes(app.id)"
-              class="tile-spinner"
-              :title="autoUpdatingIds?.includes(app.id) ? '自动更新中...' : '检查更新中...'"
-              aria-hidden="true"
-            />
-            <span
-              v-else-if="updateVersions?.[app.id]"
-              class="tile-badge"
-              :title="`可更新到 v${updateVersions[app.id]}`"
-            >
-              新
-            </span>
-          </div>
-          <span class="tile-name" :title="app.manifest.name">{{ app.manifest.name }}</span>
-          <button
-            type="button"
-            class="tile-menu-btn"
-            :aria-label="`${app.manifest.name} 操作菜单`"
-            title="应用操作"
-            @pointerdown.stop
-            @click.stop="openContextMenuFromElement(app, $event)"
+        <template #item="{ element: app }">
+          <div
+            class="launcher-tile"
+            draggable="false"
+            :class="{
+              'is-editing': editing,
+              'update-available': Boolean(updateVersions?.[app.id]),
+              'menu-open': contextMenu?.appId === app.id,
+            }"
+            :data-app-id="app.id"
+            :data-launcher-app-id="app.id"
+            role="button"
+            tabindex="0"
+            :aria-label="editing ? `${app.manifest.name}，拖动可调整顺序` : `打开 ${app.manifest.name}`"
+            @click="activateTile(app)"
+            @keydown.enter.prevent="activateTile(app)"
+            @keydown.space.prevent="activateTile(app)"
+            @contextmenu.prevent.stop="handleTileContextMenu(app, $event)"
+            @dragstart.prevent
           >
-            ⋯
-          </button>
-        </div>
-      </div>
+            <div class="tile-icon-wrap">
+              <AppIcon
+                :src="getAppIconSrc(app)"
+                :name="app.manifest.name"
+                :theme-color="app.manifest.themeColor"
+                :size="64"
+              />
+              <span
+                v-if="checkingAppId === app.id || autoUpdatingIds?.includes(app.id)"
+                class="tile-spinner"
+                :title="autoUpdatingIds?.includes(app.id) ? '自动更新中...' : '检查更新中...'"
+                aria-hidden="true"
+              />
+              <span
+                v-else-if="updateVersions?.[app.id]"
+                class="tile-badge"
+                :title="`可更新到 v${updateVersions[app.id]}`"
+              >
+                新
+              </span>
+            </div>
+            <span class="tile-name" :title="app.manifest.name">{{ app.manifest.name }}</span>
+            <button
+              type="button"
+              class="tile-menu-btn"
+              :aria-label="`${app.manifest.name} 操作菜单`"
+              title="应用操作"
+              @pointerdown.stop
+              @click.stop="openContextMenuFromElement(app, $event)"
+            >
+              ⋯
+            </button>
+          </div>
+        </template>
+      </draggable>
       <p v-if="apps.length > 1 && query.trim() && !editing" class="launcher-hint">
         清除搜索后可拖拽调整图标顺序
       </p>
@@ -696,18 +545,33 @@ onBeforeUnmount(() => {
   background: var(--bg-subtle);
 }
 
-.launcher-tile.dragging {
-  opacity: 0.55;
-  transform: scale(0.94);
-  background: var(--accent-soft);
-}
-
 .launcher-grid.is-dragging .launcher-tile {
   cursor: grabbing;
 }
 
 .launcher-tile img {
   -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.launcher-tile.tile-ghost {
+  background: var(--accent-soft);
+  opacity: 0.35;
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -1px;
+}
+
+.launcher-tile.tile-chosen {
+  cursor: grabbing;
+}
+
+.launcher-tile.tile-drag {
+  cursor: grabbing !important;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--border);
+  opacity: 0.96;
+  scale: 1.04;
   pointer-events: none;
 }
 
@@ -721,7 +585,7 @@ onBeforeUnmount(() => {
   animation-direction: alternate-reverse;
 }
 
-.launcher-grid.is-editing .launcher-tile.dragging {
+.launcher-grid.is-editing .launcher-tile.tile-ghost {
   animation: none;
   cursor: grabbing;
 }
@@ -824,6 +688,13 @@ onBeforeUnmount(() => {
 .launcher-tile:focus-within .tile-menu-btn {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .tile-menu-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .tile-menu-btn:hover {
@@ -967,12 +838,6 @@ onBeforeUnmount(() => {
   height: 1px;
   margin: 4px 2px;
   background: var(--border);
-}
-
-@media (hover: none) {
-  .tile-menu-btn {
-    display: none;
-  }
 }
 
 @media (max-width: 640px) {
