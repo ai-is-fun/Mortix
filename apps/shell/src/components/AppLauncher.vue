@@ -603,13 +603,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 20px 8px;
-  padding: 26px 16px 30px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background:
-    radial-gradient(circle at 16% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
-    var(--bg-surface);
-  box-shadow: var(--shadow-sm);
+  padding: 0;
 }
 
 .launcher-tile {
@@ -957,7 +951,7 @@ onBeforeUnmount(() => {
   .launcher-grid {
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
     gap: 16px 6px;
-    padding: 20px 10px 24px;
+    padding: 0;
   }
 }
 </style>

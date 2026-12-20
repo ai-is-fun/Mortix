@@ -43,7 +43,7 @@ button {
   flex-direction: column;
   width: 100%;
   max-width: 100%;
-  min-height: 100dvh;
+  min-height: 100%;
 }
 
 .shell-main {
