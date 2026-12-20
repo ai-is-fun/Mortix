@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { getMortixBasePath, rebaseDeploymentUrl } from '../base-url.js'
 import {
@@ -223,6 +223,28 @@ describe('SW virtual-host helpers', () => {
     expect(resultDefIdx).toBeGreaterThan(-1)
   })
 
+  it('injects shell update handling for standalone sub-app pages', () => {
+    const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/', {
+      buildId: '0.3.0-abc',
+      version: '0.3.0',
+    })
+    expect(script).toContain('var shellBuildId = "0.3.0-abc";')
+    expect(script).toContain('var shellVersion = "0.3.0";')
+    expect(script).toContain("updateViaCache: 'none'")
+    expect(script).toContain("addEventListener('controllerchange', handleShellControllerChange)")
+    expect(script).toContain("type: 'PING'")
+    expect(script).toContain('mortix:shell-auto-reload-ts')
+    expect(script).toContain("addEventListener('visibilitychange'")
+    expect(script).toContain("addEventListener('online'")
+    expect(script).toContain("addEventListener('focus'")
+    expect(script).toContain('Mortix 已更新至 v')
+    expect(script).toContain('Mortix 已更新到最新版本，请刷新页面以应用')
+    expect(() => new Function(script)).not.toThrow()
+
+    const standaloneReturnIdx = script.indexOf('if (isStandalone) return;')
+    expect(script.indexOf('handleShellControllerChange')).toBeLessThan(standaloneReturnIdx)
+  })
+
   it('renders cache-missing fallback page safely with app info and shell link', () => {
     const badRecord: InstalledAppRecord = {
       ...sampleRecord,
@@ -246,6 +268,250 @@ describe('SW virtual-host helpers', () => {
     expect(legacy.manifest.id).toBe('quick-notes')
     expect(legacy.manifest.entry).toBe('index.html')
     expect(legacy.manifest.files).toContain('index.html')
+  })
+})
+
+function createPwaHelperHarness(options?: {
+  initialController?: boolean
+  buildId?: string
+  version?: string
+}) {
+  const buildId = options?.buildId ?? '0.3.0-abc'
+  const version = options?.version ?? '0.3.0'
+  const storage = new Map<string, string>()
+  const sessionStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, value)
+    },
+    removeItem: (key: string) => {
+      storage.delete(key)
+    },
+  }
+  const reload = vi.fn()
+  const windowListeners: Record<string, Array<(ev?: unknown) => void>> = {}
+  const documentListeners: Record<string, Array<(ev?: unknown) => void>> = {}
+  const swListeners: Record<string, Array<() => void>> = {}
+  const regListeners: Record<string, Array<() => void>> = {}
+
+  const makeEl = (): Record<string, any> => ({
+    id: '',
+    textContent: '',
+    style: { cssText: '' },
+    children: [] as Array<Record<string, any>>,
+    parentNode: null as Record<string, any> | null,
+    attributes: {} as Record<string, string>,
+    listeners: {} as Record<string, Array<() => void>>,
+    setAttribute(name: string, value: string) {
+      this.attributes[name] = value
+    },
+    appendChild(child: Record<string, any>) {
+      child.parentNode = this
+      this.children.push(child)
+      return child
+    },
+    removeChild(child: Record<string, any>) {
+      const idx = this.children.indexOf(child)
+      if (idx >= 0) this.children.splice(idx, 1)
+      child.parentNode = null
+      return child
+    },
+    addEventListener(type: string, fn: () => void) {
+      ;(this.listeners[type] ||= []).push(fn)
+    },
+  })
+
+  const body = makeEl()
+  const document = {
+    readyState: 'loading',
+    visibilityState: 'visible',
+    body,
+    documentElement: body,
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      ;(documentListeners[type] ||= []).push(fn)
+    },
+    getElementById(id: string) {
+      return body.children.find((c: Record<string, any>) => c.id === id) ?? null
+    },
+    createElement() {
+      return makeEl()
+    },
+  }
+
+  const win: Record<string, any> = {
+    isSecureContext: true,
+    sessionStorage,
+    location: { reload },
+    navigator: { standalone: false },
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      ;(windowListeners[type] ||= []).push(fn)
+    },
+  }
+  win.self = win
+  win.top = win
+
+  let controllerInfo = { appVersion: version, buildId }
+
+  class FakePort {
+    onmessage: ((ev: { data: any }) => void) | null = null
+    other: FakePort | null = null
+    postMessage(data: unknown) {
+      this.other?.onmessage?.({ data })
+    }
+    close() {}
+  }
+  class FakeMessageChannel {
+    port1 = new FakePort()
+    port2 = new FakePort()
+    constructor() {
+      this.port1.other = this.port2
+      this.port2.other = this.port1
+    }
+  }
+
+  const controller = {
+    postMessage(message: { type?: string } | null, transfer?: FakePort[]) {
+      if (message?.type === 'PING' && transfer?.[0]) {
+        transfer[0].postMessage({ type: 'PONG', ...controllerInfo })
+      }
+    },
+  }
+
+  const registration: Record<string, any> = {
+    installing: null,
+    waiting: null,
+    addEventListener(type: string, fn: () => void) {
+      ;(regListeners[type] ||= []).push(fn)
+    },
+    update: vi.fn(async () => {
+      for (const fn of regListeners.updatefound ?? []) fn()
+    }),
+  }
+
+  const serviceWorker: Record<string, any> = {
+    controller: options?.initialController === false ? null : controller,
+    addEventListener(type: string, fn: () => void) {
+      ;(swListeners[type] ||= []).push(fn)
+    },
+    register: vi.fn(async () => registration),
+    ready: Promise.resolve(registration),
+  }
+  const navigator = { onLine: true, serviceWorker }
+
+  const script = buildPwaHelperScript(sampleRecord, '/proxy/4173/', { buildId, version })
+  const run = new Function(
+    'window',
+    'document',
+    'navigator',
+    'MessageChannel',
+    'setTimeout',
+    'clearTimeout',
+    'sessionStorage',
+    script,
+  )
+  run(win, document, navigator, FakeMessageChannel, setTimeout, clearTimeout, sessionStorage)
+
+  return {
+    registration,
+    reload,
+    storage,
+    body,
+    windowListeners,
+    documentListeners,
+    swListeners,
+    setControllerInfo(next: { appVersion: string; buildId: string }) {
+      controllerInfo = next
+    },
+    async flush() {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    },
+  }
+}
+
+describe('PWA helper shell updates in standalone sub-app pages', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('checks the shell Service Worker for updates when the page resumes', async () => {
+    const h = createPwaHelperHarness()
+    await h.flush()
+    expect(h.registration.update).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(5001)
+    for (const fn of h.documentListeners.visibilitychange ?? []) fn()
+    await h.flush()
+    expect(h.registration.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('notifies and auto-reloads when a new shell Service Worker takes control', async () => {
+    const h = createPwaHelperHarness()
+    await h.flush()
+
+    h.setControllerInfo({ appVersion: '0.4.0', buildId: '0.4.0-xyz' })
+    for (const fn of h.swListeners.controllerchange ?? []) fn()
+    await h.flush()
+
+    const notice = h.body.children.find(
+      (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
+    )
+    expect(notice).toBeTruthy()
+    expect(notice?.children[0]?.textContent).toBe('Mortix 已更新至 v0.4.0，即将自动刷新页面...')
+
+    expect(h.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(h.storage.get('mortix:shell-auto-reload-ts')).toBeTruthy()
+  })
+
+  it('stays silent when the controller buildId already matches the page', async () => {
+    const h = createPwaHelperHarness()
+    await h.flush()
+
+    for (const fn of h.swListeners.controllerchange ?? []) fn()
+    await h.flush()
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(h.reload).not.toHaveBeenCalled()
+    expect(
+      h.body.children.find(
+        (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
+      ),
+    ).toBeUndefined()
+  })
+
+  it('ignores first-ever SW claim and suppresses auto-reload inside the guard window', async () => {
+    const first = createPwaHelperHarness({ initialController: false })
+    await first.flush()
+    for (const fn of first.swListeners.controllerchange ?? []) fn()
+    await first.flush()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(first.reload).not.toHaveBeenCalled()
+
+    const h = createPwaHelperHarness()
+    await h.flush()
+    h.storage.set('mortix:shell-auto-reload-ts', String(Date.now() - 500))
+    h.setControllerInfo({ appVersion: '0.4.0', buildId: '0.4.0-xyz' })
+    for (const fn of h.swListeners.controllerchange ?? []) fn()
+    await h.flush()
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(h.reload).not.toHaveBeenCalled()
+    const notice = h.body.children.find(
+      (c: Record<string, any>) => c.id === 'mortix-shell-update-notice',
+    )
+    expect(notice?.children[0]?.textContent).toBe('Mortix 已更新到最新版本，请刷新页面以应用')
+    const button = notice?.children[1]
+    expect(button?.textContent).toBe('立即刷新')
+    button?.listeners.click?.[0]?.()
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 })
 

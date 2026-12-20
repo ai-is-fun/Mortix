@@ -226,39 +226,337 @@ export function injectHostHeadTags(
   return `${injection}\n${cleaned}`
 }
 
-export function buildPwaHelperScript(record: InstalledAppRecord, basePath = '/'): string {
+export interface PwaHelperShellInfo {
+  buildId?: string
+  version?: string
+}
+
+export function buildPwaHelperScript(
+  record: InstalledAppRecord,
+  basePath = '/',
+  shellInfo: PwaHelperShellInfo = {},
+): string {
   const base = normalizeBasePath(basePath)
   const appIdJson = JSON.stringify(record.id)
   const appNameJson = JSON.stringify(record.manifest.name)
   const baseJson = JSON.stringify(base)
   const scopeJson = JSON.stringify(getAppScopePath(record.id, base))
   const shellHomeJson = JSON.stringify(`${base}my/`)
+  const shellBuildIdJson = JSON.stringify(shellInfo.buildId ?? '')
+  const shellVersionJson = JSON.stringify(shellInfo.version ?? '')
   return `(function () {
   if (window.self !== window.top) return;
 
   var appId = ${appIdJson};
   var swBase = ${baseJson};
+  var shellBuildId = ${shellBuildIdJson};
+  var shellVersion = ${shellVersionJson};
+  var SHELL_AUTO_RELOAD_DELAY_MS = 1600;
+  var SHELL_RELOAD_GUARD_MS = 5000;
+  var SHELL_RELOAD_GUARD_KEY = 'mortix:shell-auto-reload-ts';
+  var SHELL_UPDATE_CHECK_COOLDOWN_MS = 5000;
   try {
     if (window.sessionStorage) sessionStorage.removeItem('mortix:sw-recover:' + appId);
   } catch (e) {}
 
+  var shellRegistration = null;
+  var shellHasController = false;
+  try {
+    shellHasController = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+  } catch (e) {}
+  var shellReloadScheduled = false;
+  var shellReloadTimer = null;
+  var shellErrorTimer = null;
+  var shellLastUpdateCheckAt = 0;
+  var shellUpdateCheckInFlight = false;
+  var shellNoticeEl = null;
+  var shellTrackedWorkers = [];
+
+  function ensureShellNotice() {
+    if (shellNoticeEl && shellNoticeEl.parentNode) return shellNoticeEl;
+    var existing = document.getElementById('mortix-shell-update-notice');
+    if (!existing) {
+      existing = document.createElement('div');
+      existing.id = 'mortix-shell-update-notice';
+      existing.setAttribute('role', 'status');
+      existing.setAttribute('aria-live', 'polite');
+      existing.style.cssText = 'position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top, 0px));transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:10px 14px;border-radius:10px;background:rgba(24,24,27,0.96);color:#fafafa;font:13px system-ui,-apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.28);';
+      (document.body || document.documentElement).appendChild(existing);
+    }
+    shellNoticeEl = existing;
+    return existing;
+  }
+
+  function hideShellNotice() {
+    if (shellNoticeEl && shellNoticeEl.parentNode) {
+      shellNoticeEl.parentNode.removeChild(shellNoticeEl);
+    }
+    shellNoticeEl = null;
+  }
+
+  function clearShellNotice() {
+    if (shellErrorTimer) {
+      clearTimeout(shellErrorTimer);
+      shellErrorTimer = null;
+    }
+    hideShellNotice();
+  }
+
+  function showShellNotice(message, buttonLabel, onButtonClick) {
+    var el = ensureShellNotice();
+    el.textContent = '';
+    var text = document.createElement('span');
+    text.textContent = message;
+    text.style.cssText = 'min-width:0;line-height:1.4;font-weight:500;overflow-wrap:anywhere;';
+    el.appendChild(text);
+    if (buttonLabel && typeof onButtonClick === 'function') {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn-mortix-shell-reload';
+      btn.textContent = buttonLabel;
+      btn.style.cssText = 'flex-shrink:0;cursor:pointer;border:none;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:600;background:#3b82f6;color:#fff;';
+      btn.addEventListener('click', onButtonClick);
+      el.appendChild(btn);
+    }
+  }
+
+  function showShellProgressNotice(message) {
+    if (shellReloadScheduled) return;
+    if (shellErrorTimer) {
+      clearTimeout(shellErrorTimer);
+      shellErrorTimer = null;
+    }
+    showShellNotice(message);
+  }
+
+  function showShellError() {
+    if (shellReloadScheduled) return;
+    showShellNotice('Mortix 更新失败，将在网络恢复后重试');
+    if (shellErrorTimer) clearTimeout(shellErrorTimer);
+    shellErrorTimer = setTimeout(function () {
+      shellErrorTimer = null;
+      hideShellNotice();
+    }, 5000);
+  }
+
+  function readShellReloadGuard() {
+    try {
+      if (!window.sessionStorage) return null;
+      var raw = sessionStorage.getItem(SHELL_RELOAD_GUARD_KEY);
+      if (!raw) return null;
+      var parsed = Number(raw);
+      return isFinite(parsed) ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeShellReloadGuard(ts) {
+    try {
+      if (window.sessionStorage) sessionStorage.setItem(SHELL_RELOAD_GUARD_KEY, String(ts));
+    } catch (e) {}
+  }
+
+  function pingShellController(timeoutMs) {
+    return new Promise(function (resolve) {
+      try {
+        if (!('serviceWorker' in navigator)) {
+          resolve(null);
+          return;
+        }
+        var controller = navigator.serviceWorker.controller;
+        if (!controller || typeof MessageChannel === 'undefined') {
+          resolve(null);
+          return;
+        }
+        var settled = false;
+        var channel = new MessageChannel();
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          try { channel.port1.close(); } catch (e) {}
+          resolve(null);
+        }, timeoutMs || 300);
+        channel.port1.onmessage = function (ev) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          var data = ev.data;
+          try { channel.port1.close(); } catch (e) {}
+          if (!data || data.type !== 'PONG') {
+            resolve(null);
+            return;
+          }
+          resolve({
+            appVersion: typeof data.appVersion === 'string' && data.appVersion.trim() ? data.appVersion.trim() : null,
+            buildId: typeof data.buildId === 'string' && data.buildId.trim() ? data.buildId.trim() : null
+          });
+        };
+        try {
+          controller.postMessage({ type: 'PING' }, [channel.port2]);
+        } catch (e) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(null);
+          }
+        }
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function reloadNowForShellUpdate() {
+    if (shellReloadTimer) {
+      clearTimeout(shellReloadTimer);
+      shellReloadTimer = null;
+    }
+    shellReloadScheduled = true;
+    writeShellReloadGuard(Date.now());
+    window.location.reload();
+  }
+
+  function handleShellControllerChange() {
+    if (shellReloadScheduled) return;
+    if (!shellHasController) {
+      shellHasController = true;
+      return;
+    }
+    pingShellController(300).then(function (info) {
+      if (shellReloadScheduled) return;
+      if (info && info.buildId && shellBuildId && info.buildId === shellBuildId) {
+        clearShellNotice();
+        return;
+      }
+      var lastReload = readShellReloadGuard();
+      if (lastReload !== null && Date.now() - lastReload < SHELL_RELOAD_GUARD_MS) {
+        showShellNotice(
+          'Mortix 已更新到最新版本，请刷新页面以应用',
+          '立即刷新',
+          reloadNowForShellUpdate
+        );
+        return;
+      }
+      shellReloadScheduled = true;
+      var targetVersion = info && info.appVersion && info.appVersion !== shellVersion ? info.appVersion : '';
+      showShellNotice(
+        targetVersion
+          ? 'Mortix 已更新至 v' + targetVersion + '，即将自动刷新页面...'
+          : 'Mortix 更新成功，即将自动刷新页面...'
+      );
+      shellReloadTimer = setTimeout(function () {
+        shellReloadTimer = null;
+        writeShellReloadGuard(Date.now());
+        window.location.reload();
+      }, SHELL_AUTO_RELOAD_DELAY_MS);
+    });
+  }
+
+  function trackShellWorker(worker, skipInitialPrompt) {
+    if (!worker || !shellHasController || shellReloadScheduled) return;
+    if (shellTrackedWorkers.indexOf(worker) !== -1) return;
+    shellTrackedWorkers.push(worker);
+    var reachedActivated = worker.state === 'activated';
+    if (!skipInitialPrompt) {
+      if (worker.state === 'installing') {
+        showShellProgressNotice('发现 Mortix 新版本，正在下载更新...');
+      } else if (worker.state === 'installed' || worker.state === 'activating') {
+        showShellProgressNotice('Mortix 新版本已下载，正在应用更新...');
+        if (worker.state === 'installed' && typeof worker.postMessage === 'function') {
+          try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+        }
+      }
+    }
+    if (typeof worker.addEventListener !== 'function') return;
+    worker.addEventListener('statechange', function () {
+      if (worker.state === 'installed') {
+        if (!shellReloadScheduled) {
+          showShellProgressNotice('Mortix 新版本已下载，正在应用更新...');
+        }
+        if (typeof worker.postMessage === 'function') {
+          try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+        }
+      } else if (worker.state === 'activating') {
+        if (!shellReloadScheduled) {
+          showShellProgressNotice('Mortix 新版本已下载，正在应用更新...');
+        }
+      } else if (worker.state === 'activated') {
+        reachedActivated = true;
+      } else if (worker.state === 'redundant' && !reachedActivated && !shellReloadScheduled) {
+        showShellError();
+      }
+    });
+  }
+
+  function syncShellRegistration(reg) {
+    if (!reg || !shellHasController || shellReloadScheduled) return;
+    if (reg.waiting) {
+      showShellProgressNotice('Mortix 新版本已下载，正在应用更新...');
+      if (typeof reg.waiting.postMessage === 'function') {
+        try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+      }
+      trackShellWorker(reg.waiting, true);
+    }
+    if (reg.installing) {
+      trackShellWorker(reg.installing);
+    }
+  }
+
+  function checkShellUpdate() {
+    if (!shellRegistration || !window.isSecureContext) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (shellUpdateCheckInFlight) return;
+    if (Date.now() - shellLastUpdateCheckAt < SHELL_UPDATE_CHECK_COOLDOWN_MS) return;
+    shellLastUpdateCheckAt = Date.now();
+    shellUpdateCheckInFlight = true;
+    var reg = shellRegistration;
+    var finish = function () {
+      shellUpdateCheckInFlight = false;
+      syncShellRegistration(reg);
+    };
+    try {
+      var task = reg.update();
+      if (task && typeof task.then === 'function') {
+        task.then(finish, finish);
+      } else {
+        finish();
+      }
+    } catch (e) {
+      finish();
+    }
+  }
+
   if ('serviceWorker' in navigator && window.isSecureContext) {
     try {
-      navigator.serviceWorker.register(swBase + 'sw.js', { scope: swBase }).then(function (reg) {
-        if (reg.waiting) {
-          try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
-        }
-        reg.addEventListener('updatefound', function () {
-          var installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', function () {
-            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              try { installing.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
-            }
+      if (typeof navigator.serviceWorker.addEventListener === 'function') {
+        navigator.serviceWorker.addEventListener('controllerchange', handleShellControllerChange);
+      }
+      navigator.serviceWorker.register(swBase + 'sw.js', {
+        scope: swBase,
+        updateViaCache: 'none'
+      }).then(function (reg) {
+        shellRegistration = reg;
+        shellLastUpdateCheckAt = Date.now();
+        shellHasController = shellHasController || Boolean(navigator.serviceWorker.controller);
+        if (typeof reg.addEventListener === 'function') {
+          reg.addEventListener('updatefound', function () {
+            if (reg.installing) trackShellWorker(reg.installing);
           });
-        });
+        }
+        syncShellRegistration(reg);
       }).catch(function () {});
     } catch (e) {}
+    window.addEventListener('online', function () { checkShellUpdate(); });
+    window.addEventListener('focus', function () { checkShellUpdate(); });
+    window.addEventListener('pageshow', function (ev) {
+      if (ev && ev.persisted) checkShellUpdate();
+    });
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') checkShellUpdate();
+      });
+    }
   }
 
   var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;

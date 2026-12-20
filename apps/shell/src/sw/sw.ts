@@ -178,13 +178,19 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
     }
 
     if (parsed.relPath === '_mortix_pwa_helper.js') {
-      return new Response(buildPwaHelperScript(record, SCOPE_PATH), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/javascript; charset=utf-8',
-          'Cache-Control': 'no-store',
+      return new Response(
+        buildPwaHelperScript(record, SCOPE_PATH, {
+          buildId: BUILD_ID,
+          version: APP_VERSION,
+        }),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
         },
-      })
+      )
     }
 
     if (parsed.relPath === MORTIX_RUNTIME_FILE) {
