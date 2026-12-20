@@ -10,7 +10,7 @@ import {
   buildAppWebManifest,
   buildPwaHelperScript,
   getAppScopePath,
-  injectPwaHeadTags,
+  injectHostHeadTags,
   MORTIX_RUNTIME_FILE,
   normalizeBasePath,
   parseAppRoute,
@@ -226,7 +226,7 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
     const contentType = cached.headers.get('Content-Type') ?? ''
     if (isEntryRequest || contentType.toLowerCase().includes('text/html')) {
       const rawHtml = await cached.text()
-      const patchedHtml = injectPwaHeadTags(rawHtml, record, SCOPE_PATH)
+      const patchedHtml = injectHostHeadTags(rawHtml, record, SCOPE_PATH)
       return new Response(patchedHtml, {
         status: 200,
         headers: {

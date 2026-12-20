@@ -18,11 +18,21 @@ async function buildMortixRuntimeScript(): Promise<string> {
     stdin: {
       contents: `
 import { createMortixApp } from ${JSON.stringify(specifier)};
-const script = document.currentScript;
-const appId = script && script.dataset ? script.dataset.appId : undefined;
-const runtime = createMortixApp({ appId });
-window.Mortix = runtime;
-window.mortix = runtime;
+const existing = window.Mortix || window.mortix;
+if (existing) {
+  window.Mortix = existing;
+  window.mortix = existing;
+} else {
+  const script = document.currentScript;
+  const match = /(?:^|\\/)p\\/([a-z0-9][a-z0-9-]{1,48})(?:\\/|$)/.exec(window.location.pathname || '');
+  const appId =
+    (script && script.dataset && script.dataset.appId) ||
+    (match && match[1]) ||
+    undefined;
+  const runtime = createMortixApp({ appId });
+  window.Mortix = runtime;
+  window.mortix = runtime;
+}
 `,
       resolveDir: shellRoot,
       loader: 'ts',

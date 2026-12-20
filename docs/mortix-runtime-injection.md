@@ -78,6 +78,7 @@
 - 所有写操作幂等、可离线，返回可结构化克隆的纯数据。
 - 能力签名变更只通过 SDK 版本演进，不通过子应用自定义实现绕过。
 - 子应用不得直接访问 `/api/sync/*` 或共享的 `mortix-sync` IndexedDB。
+- 子应用不得使用会阻止同源脚本执行的严格 CSP（例如仅允许 nonce/hash 的 `script-src`），因为宿主会在 HTML 头部注入同源 `_mortix_runtime.js`。
 
 ## 5. 版本与兼容策略
 

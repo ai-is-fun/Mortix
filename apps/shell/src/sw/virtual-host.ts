@@ -163,7 +163,22 @@ export function buildAppWebManifest(
   }
 }
 
-export function injectPwaHeadTags(
+function isInsideHtmlComment(html: string, index: number): boolean {
+  const before = html.slice(0, index)
+  return before.lastIndexOf('<!--') > before.lastIndexOf('-->')
+}
+
+function findFirstTagOutsideComments(html: string, pattern: RegExp): RegExpExecArray | null {
+  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
+  const re = new RegExp(pattern.source, flags)
+  let match: RegExpExecArray | null
+  while ((match = re.exec(html))) {
+    if (!isInsideHtmlComment(html, match.index)) return match
+  }
+  return null
+}
+
+export function injectHostHeadTags(
   html: string,
   record: InstalledAppRecord,
   basePath = '/',
@@ -174,14 +189,17 @@ export function injectPwaHeadTags(
   const shortTitle = escapeHtml(manifest.shortName || manifest.name)
   const themeColor = escapeHtml(manifest.themeColor || '#18181b')
 
-  // Remove any pre-existing manifest or base tag from the remote bundle to avoid duplicates
+  // Remove any pre-existing manifest, base or Mortix runtime tag to avoid duplicates
   const cleaned = html
     .replace(/<link\b[^>]*\brel=["']?manifest["']?[^>]*>/gi, '')
     .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<script\b[^>]*\bid=["']?mortix-runtime["']?[^>]*>\s*<\/script>/gi, '')
+    .replace(/<script\b[^>]*\bdata-mortix-runtime[^>]*>\s*<\/script>/gi, '')
+    .replace(/<script\b[^>]*_mortix_runtime\.js[^>]*>\s*<\/script>/gi, '')
 
   const injection = [
     `<base href="${escapeHtml(scope)}">`,
-    `<script src="${escapeHtml(scope)}${MORTIX_RUNTIME_FILE}" data-app-id="${escapeHtml(record.id)}"></script>`,
+    `<script id="mortix-runtime" data-mortix-runtime="1" src="${escapeHtml(scope)}${MORTIX_RUNTIME_FILE}" data-app-id="${escapeHtml(record.id)}"></script>`,
     `<link rel="manifest" href="${escapeHtml(scope)}manifest.webmanifest">`,
     `<link rel="icon" href="${escapeHtml(anyIcon)}">`,
     `<link rel="apple-touch-icon" href="${escapeHtml(png192)}">`,
@@ -192,14 +210,18 @@ export function injectPwaHeadTags(
     `<script src="${escapeHtml(scope)}_mortix_pwa_helper.js" defer></script>`,
   ].join('\n    ')
 
-  if (/<head[^>]*>/i.test(cleaned)) {
-    return cleaned.replace(/<head[^>]*>/i, (m) => `${m}\n    ${injection}`)
+  const headOpen = findFirstTagOutsideComments(cleaned, /<head\b[^>]*>/i)
+  if (headOpen) {
+    const insertAt = headOpen.index + headOpen[0].length
+    return `${cleaned.slice(0, insertAt)}\n    ${injection}${cleaned.slice(insertAt)}`
   }
-  if (/<\/head>/i.test(cleaned)) {
-    return cleaned.replace(/<\/head>/i, `    ${injection}\n  </head>`)
+  const headClose = findFirstTagOutsideComments(cleaned, /<\/head>/i)
+  if (headClose) {
+    return `${cleaned.slice(0, headClose.index)}    ${injection}\n  ${cleaned.slice(headClose.index)}`
   }
-  if (/<body[^>]*>/i.test(cleaned)) {
-    return cleaned.replace(/<body[^>]*>/i, (m) => `<head>\n    ${injection}\n  </head>\n  ${m}`)
+  const bodyOpen = findFirstTagOutsideComments(cleaned, /<body\b[^>]*>/i)
+  if (bodyOpen) {
+    return `${cleaned.slice(0, bodyOpen.index)}<head>\n    ${injection}\n  </head>\n  ${cleaned.slice(bodyOpen.index)}`
   }
   return `${injection}\n${cleaned}`
 }

@@ -5,7 +5,7 @@ import {
   buildAppWebManifest,
   buildLegacyFallbackRecord,
   buildPwaHelperScript,
-  injectPwaHeadTags,
+  injectHostHeadTags,
   parseAppRoute,
   renderCacheMissingPage,
   renderUninstalledPage,
@@ -148,16 +148,34 @@ describe('SW virtual-host helpers', () => {
   <body><div id="app"></div></body>
 </html>`
 
-    const patched = injectPwaHeadTags(rawHtml, sampleRecord)
+    const patched = injectHostHeadTags(rawHtml, sampleRecord)
     expect(patched).not.toContain('/old-manifest.json')
     expect(patched).toContain('<base href="/p/quick-notes/">')
     expect(patched).toContain(
-      '<script src="/p/quick-notes/_mortix_runtime.js" data-app-id="quick-notes"></script>',
+      '<script id="mortix-runtime" data-mortix-runtime="1" src="/p/quick-notes/_mortix_runtime.js" data-app-id="quick-notes"></script>',
     )
     expect(patched).toContain('<link rel="manifest" href="/p/quick-notes/manifest.webmanifest">')
     expect(patched).toContain('<link rel="apple-touch-icon" href="/p/quick-notes/icons/icon-192.png">')
     expect(patched).toContain('<script src="/p/quick-notes/_mortix_pwa_helper.js" defer></script>')
     expect(patched.indexOf('_mortix_runtime.js')).toBeLessThan(patched.indexOf('<title>Notes</title>'))
+  })
+
+  it('injects the Mortix runtime once and ignores head tags inside HTML comments', () => {
+    const rawHtml = `<!doctype html>
+<html>
+  <!-- <head> -->
+  <head>
+    <script id="mortix-runtime" data-mortix-runtime="1" src="/p/quick-notes/_mortix_runtime.js" data-app-id="quick-notes"></script>
+    <title>Notes</title>
+  </head>
+  <body></body>
+</html>`
+
+    const patched = injectHostHeadTags(rawHtml, sampleRecord)
+    expect(patched.match(/id="mortix-runtime"/g)).toHaveLength(1)
+    expect(patched.match(/_mortix_runtime\.js/g)).toHaveLength(1)
+    expect(patched.indexOf('<!-- <head> -->')).toBeGreaterThan(-1)
+    expect(patched.indexOf('id="mortix-runtime"')).toBeLessThan(patched.indexOf('<title>Notes</title>'))
   })
 
   it('escapes appId safely and respects basePath and mobile viewport in uninstalled page', () => {
