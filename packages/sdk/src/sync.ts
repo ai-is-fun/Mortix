@@ -172,6 +172,96 @@ async function idbGetAll<T>(storeName: string): Promise<T[]> {
   })
 }
 
+async function idbGetMany<T>(storeName: string, keys: string[]): Promise<Map<string, T>> {
+  const result = new Map<string, T>()
+  if (keys.length === 0) return result
+  const db = await openSyncDb()
+  return new Promise<Map<string, T>>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly')
+    const store = tx.objectStore(storeName)
+    for (const key of keys) {
+      const req = store.get(key)
+      req.onsuccess = () => {
+        if (req.result !== undefined) result.set(key, req.result as T)
+      }
+      req.onerror = () => reject(req.error ?? new Error('读取本地同步数据失败'))
+    }
+    tx.oncomplete = () => resolve(result)
+    tx.onerror = () => reject(tx.error ?? new Error('读取本地同步数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('读取本地同步事务已中止'))
+  })
+}
+
+async function idbPutMany(storeName: string, values: unknown[]): Promise<void> {
+  if (values.length === 0) return
+  const db = await openSyncDb()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite')
+    const store = tx.objectStore(storeName)
+    for (const value of values) store.put(value)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('写入本地同步数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('写入本地同步事务已中止'))
+  })
+}
+
+async function idbDeleteMany(storeName: string, keys: string[]): Promise<void> {
+  if (keys.length === 0) return
+  const db = await openSyncDb()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite')
+    const store = tx.objectStore(storeName)
+    for (const key of keys) store.delete(key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('删除本地同步数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('删除本地同步事务已中止'))
+  })
+}
+
+async function idbCountByApp(storeName: string, appId: string): Promise<number> {
+  const db = await openSyncDb()
+  return new Promise<number>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly')
+    const index = tx.objectStore(storeName).index('by_app')
+    const req = index.count(IDBKeyRange.only(appId))
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error ?? new Error('统计本地同步数据失败'))
+  })
+}
+
+async function idbMutateOutbox(
+  deletes: Array<{ id: string; eventId: string }>,
+  puts: Array<{ record: OutboxEntry; expectedEventId: string }>,
+): Promise<void> {
+  if (deletes.length === 0 && puts.length === 0) return
+  const db = await openSyncDb()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_OUTBOX, 'readwrite')
+    const store = tx.objectStore(STORE_OUTBOX)
+    for (const item of deletes) {
+      const req = store.get(item.id)
+      req.onsuccess = () => {
+        const current = req.result as OutboxEntry | undefined
+        if (current && current.eventId === item.eventId) {
+          store.delete(item.id)
+        }
+      }
+    }
+    for (const item of puts) {
+      const req = store.get(item.record.id)
+      req.onsuccess = () => {
+        const current = req.result as OutboxEntry | undefined
+        if (current && current.eventId === item.expectedEventId) {
+          store.put(item.record)
+        }
+      }
+    }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('写入本地同步数据失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('写入本地同步事务已中止'))
+  })
+}
+
 export function resolveMortixApiBase(locationLike?: { pathname: string }): string {
   const loc = locationLike ?? (typeof window !== 'undefined' ? window.location : undefined)
   if (!loc) return ''
@@ -337,15 +427,15 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
     return rec?.rev ?? 0
   }
 
-  async function setKnownRev(
+  function buildRevRecord(
     user: MortixAccount | null,
     collection: string,
     recordId: string,
     rev: number,
     deleted: boolean,
-  ): Promise<void> {
+  ): RevRecord {
     const scope = user?.id ?? 'anon'
-    const record: RevRecord = {
+    return {
       id: revId(scope, appId, collection, recordId),
       appId,
       userId: scope,
@@ -355,7 +445,6 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
       deleted,
       updatedAt: Date.now(),
     }
-    await idbPut(STORE_REVS, record)
   }
 
   function scheduleAutoFlush(): void {
@@ -388,8 +477,7 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
   }
 
   async function pendingCount(): Promise<number> {
-    const entries = await idbGetAllByApp<OutboxEntry>(STORE_OUTBOX, appId)
-    return entries.length
+    return idbCountByApp(STORE_OUTBOX, appId)
   }
 
   async function enqueue(
@@ -406,8 +494,10 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
 
     const user = cachedMe ? cachedMe.user : await fetchMe()
     const id = outboxId(appId, collection, recordId)
-    const existing = await idbGet<OutboxEntry>(STORE_OUTBOX, id)
-    const knownRev = await getKnownRev(user, collection, recordId)
+    const [existing, knownRev] = await Promise.all([
+      idbGet<OutboxEntry>(STORE_OUTBOX, id),
+      getKnownRev(user, collection, recordId),
+    ])
     const baseRev =
       typeof writeOptions?.baseRev === 'number' && writeOptions.baseRev >= 0
         ? Math.floor(writeOptions.baseRev)
@@ -499,8 +589,13 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
     }
     const data = (await res.json()) as MortixSyncPullResponse
     const changes: MortixSyncChangeEnvelope[] = Array.isArray(data.changes) ? data.changes : []
-    for (const change of changes) {
-      await setKnownRev(user, change.collection, change.recordId, change.rev, change.op === 'delete')
+    if (changes.length > 0) {
+      await idbPutMany(
+        STORE_REVS,
+        changes.map((change) =>
+          buildRevRecord(user, change.collection, change.recordId, change.rev, change.op === 'delete'),
+        ),
+      )
     }
     let cursor = await readCursor(user)
     if (pullOptions?.advanceCursor !== false) {
@@ -623,33 +718,42 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
           serverSeq = Math.max(serverSeq, Number(data.serverSeq) || 0)
 
           const entryByEventId = new Map(batch.map((entry) => [entry.eventId, entry]))
+          const currentEntries = await idbGetMany<OutboxEntry>(
+            STORE_OUTBOX,
+            batch.map((entry) => entry.id),
+          )
+          const outboxDeletes: Array<{ id: string; eventId: string }> = []
+          const outboxPuts: Array<{ record: OutboxEntry; expectedEventId: string }> = []
+          const revRecords: RevRecord[] = []
+          const conflictPuts: StoredConflict[] = []
 
           for (const item of batchAccepted) {
             const entry = entryByEventId.get(item.eventId)
-            const current = entry
-              ? await idbGet<OutboxEntry>(STORE_OUTBOX, outboxId(appId, entry.collection, entry.recordId))
-              : undefined
+            const current = entry ? currentEntries.get(entry.id) : undefined
             if (current && current.eventId === item.eventId) {
-              await idbDelete(STORE_OUTBOX, current.id)
+              outboxDeletes.push({ id: current.id, eventId: item.eventId })
             }
             if (!item.duplicate) {
-              await setKnownRev(user, item.collection, item.recordId, item.rev, item.op === 'delete')
+              revRecords.push(
+                buildRevRecord(user, item.collection, item.recordId, item.rev, item.op === 'delete'),
+              )
             }
           }
 
           for (const conflict of batchConflicts) {
             const entry = entryByEventId.get(conflict.eventId)
             if (!entry) continue
-            const key = outboxId(appId, entry.collection, entry.recordId)
-            const current = await idbGet<OutboxEntry>(STORE_OUTBOX, key)
+            const current = currentEntries.get(entry.id)
             if (!current || current.eventId !== entry.eventId) continue
 
-            await setKnownRev(
-              user,
-              conflict.serverRecord.collection,
-              conflict.serverRecord.recordId,
-              conflict.serverRecord.rev,
-              conflict.serverRecord.deleted,
+            revRecords.push(
+              buildRevRecord(
+                user,
+                conflict.serverRecord.collection,
+                conflict.serverRecord.recordId,
+                conflict.serverRecord.rev,
+                conflict.serverRecord.deleted,
+              ),
             )
 
             if (entry.strategy === 'lww') {
@@ -661,10 +765,10 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
                 updatedAt: Date.now(),
                 ownerUserId: user.id,
               }
-              await idbPut(STORE_OUTBOX, rebased)
+              outboxPuts.push({ record: rebased, expectedEventId: entry.eventId })
               nextRound.push(rebased)
             } else {
-              await idbDelete(STORE_OUTBOX, key)
+              outboxDeletes.push({ id: current.id, eventId: entry.eventId })
               const stored: StoredConflict = {
                 id: conflictId(appId, entry.collection, entry.recordId),
                 appId,
@@ -684,9 +788,15 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
                 serverSeq: conflict.serverSeq,
                 createdAt: Date.now(),
               }
-              await idbPut(STORE_CONFLICTS, stored)
+              conflictPuts.push(stored)
             }
           }
+
+          await Promise.all([
+            idbMutateOutbox(outboxDeletes, outboxPuts),
+            idbPutMany(STORE_REVS, revRecords),
+            idbPutMany(STORE_CONFLICTS, conflictPuts),
+          ])
         }
         roundEntries = nextRound
       }
@@ -784,10 +894,13 @@ export function createMortixSyncEngine(options: MortixSyncEngineOptions): Mortix
       idbGetAll<CursorRecord>(STORE_CURSORS),
     ])
     await Promise.all([
-      ...outbox.map((item) => idbDelete(STORE_OUTBOX, item.id)),
-      ...revs.map((item) => idbDelete(STORE_REVS, item.id)),
-      ...conflicts.map((item) => idbDelete(STORE_CONFLICTS, item.id)),
-      ...cursors.filter((item) => item.appId === appId).map((item) => idbDelete(STORE_CURSORS, item.id)),
+      idbDeleteMany(STORE_OUTBOX, outbox.map((item) => item.id)),
+      idbDeleteMany(STORE_REVS, revs.map((item) => item.id)),
+      idbDeleteMany(STORE_CONFLICTS, conflicts.map((item) => item.id)),
+      idbDeleteMany(
+        STORE_CURSORS,
+        cursors.filter((item) => item.appId === appId).map((item) => item.id),
+      ),
     ])
   }
 

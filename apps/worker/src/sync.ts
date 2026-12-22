@@ -397,6 +397,117 @@ export async function handleAdminListSyncChanges(request: Request, env: Env): Pr
   })
 }
 
+interface PreparedPushChange {
+  eventId: string
+  collection: string
+  recordId: string
+  op: 'upsert' | 'delete'
+  baseRev: number
+  requestedRev: number
+  updatedAt: number
+  payloadJson: string | null
+}
+
+interface PendingPushWrite {
+  change: PreparedPushChange
+  newRev: number
+}
+
+interface LocalRecordState {
+  collection: string
+  recordId: string
+  rev: number
+  deleted: boolean
+  payload: unknown
+  updatedSeq: number | null
+  updatedAt: number
+  clientId: string | null
+  /** 本次请求中最后一条写入该记录的 eventId（其 seq 需在写入后回填） */
+  pendingEventId: string | null
+}
+
+// D1 单次 batch 算一次查询，按批组织写入可避免细粒度同步产生的大量往返
+const PUSH_WRITE_BATCH_CHANGES = 100
+
+function recordStateKey(collection: string, recordId: string): string {
+  return `${collection}\u0000${recordId}`
+}
+
+async function fetchExistingEventSeqs(
+  env: Env,
+  userId: string,
+  eventIds: string[],
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>()
+  if (eventIds.length === 0) return map
+  const res = await env.DB.prepare(
+    `SELECT event_id, seq FROM sync_changes
+     WHERE user_id = ? AND event_id IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(userId, JSON.stringify(Array.from(new Set(eventIds))))
+    .all<{ event_id: string; seq: number }>()
+  for (const row of res.results ?? []) {
+    map.set(row.event_id, row.seq)
+  }
+  return map
+}
+
+function buildPushWriteStatements(
+  env: Env,
+  userId: string,
+  appId: string,
+  clientId: string,
+  writes: PendingPushWrite[],
+): D1PreparedStatement[] {
+  const statements: D1PreparedStatement[] = []
+  for (const { change, newRev } of writes) {
+    const deletedFlag = change.op === 'delete' ? 1 : 0
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO sync_changes
+           (user_id, app_id, collection, record_id, rev, op, payload, updated_at, client_id, event_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        userId,
+        appId,
+        change.collection,
+        change.recordId,
+        newRev,
+        change.op,
+        change.payloadJson,
+        change.updatedAt,
+        clientId,
+        change.eventId,
+      ),
+      env.DB.prepare(
+        `INSERT INTO sync_records
+           (user_id, app_id, collection, record_id, rev, deleted, payload, updated_seq, updated_at, client_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT seq FROM sync_changes WHERE user_id = ? AND event_id = ?), ?, ?)
+         ON CONFLICT(user_id, app_id, collection, record_id) DO UPDATE SET
+           rev = excluded.rev,
+           deleted = excluded.deleted,
+           payload = excluded.payload,
+           updated_seq = excluded.updated_seq,
+           updated_at = excluded.updated_at,
+           client_id = excluded.client_id`,
+      ).bind(
+        userId,
+        appId,
+        change.collection,
+        change.recordId,
+        newRev,
+        deletedFlag,
+        change.payloadJson,
+        userId,
+        change.eventId,
+        change.updatedAt,
+        clientId,
+      ),
+    )
+  }
+  return statements
+}
+
 export async function handleSyncPush(
   request: Request,
   env: Env,
@@ -421,11 +532,7 @@ export async function handleSyncPush(
     throw new HttpError(400, `单次 push 最多包含 ${MAX_CHANGES_PER_PUSH} 条变更`, 'too_many_changes')
   }
 
-  const acceptedEventIds: string[] = []
-  const accepted: Record<string, unknown>[] = []
-  const conflicts: SyncConflict[] = []
-  let lastSeq = 0
-
+  const prepared: PreparedPushChange[] = []
   for (const rawItem of body.changes) {
     if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
       throw new HttpError(400, '变更项格式无效', 'invalid_change')
@@ -466,109 +573,265 @@ export async function handleSyncPush(
       payloadJson = serialized
     }
 
+    prepared.push({
+      eventId,
+      collection,
+      recordId,
+      op,
+      baseRev,
+      requestedRev,
+      updatedAt,
+      payloadJson,
+    })
+  }
+
+  const acceptedEventIds: string[] = []
+  const accepted: Record<string, unknown>[] = []
+  const conflicts: SyncConflict[] = []
+
+  if (prepared.length === 0) {
+    return jsonResponse({
+      ok: true,
+      appId,
+      acceptedEventIds,
+      accepted,
+      conflicts,
+      serverSeq: 0,
+      serverTime: Date.now(),
+    })
+  }
+
+  // 先用一次 D1 batch 批量读取已存在的 eventId 与相关记录当前状态
+  const uniqueEventIds = Array.from(new Set(prepared.map((change) => change.eventId)))
+  const uniqueRecordPairs = new Map<string, [string, string]>()
+  for (const change of prepared) {
+    const key = recordStateKey(change.collection, change.recordId)
+    if (!uniqueRecordPairs.has(key)) {
+      uniqueRecordPairs.set(key, [change.collection, change.recordId])
+    }
+  }
+
+  const readResults = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT event_id, seq FROM sync_changes
+       WHERE user_id = ? AND event_id IN (SELECT value FROM json_each(?))`,
+    ).bind(user.id, JSON.stringify(uniqueEventIds)),
+    env.DB.prepare(
+      `SELECT r.collection, r.record_id, r.rev, r.deleted, r.payload, r.updated_seq,
+              r.updated_at, r.client_id
+       FROM sync_records r
+       JOIN json_each(?) AS j
+         ON r.collection = json_extract(j.value, '$[0]')
+        AND r.record_id = json_extract(j.value, '$[1]')
+       WHERE r.user_id = ? AND r.app_id = ?`,
+    ).bind(JSON.stringify(Array.from(uniqueRecordPairs.values())), user.id, appId),
+  ])
+
+  const existingEventRows =
+    (readResults[0] as unknown as
+      | { results?: Array<{ event_id: string; seq: number }> }
+      | undefined)?.results ?? []
+  const recordRows =
+    (readResults[1] as unknown as { results?: SyncRecordRow[] } | undefined)?.results ?? []
+
+  const existingEventSeq = new Map<string, number>()
+  for (const row of existingEventRows) {
+    existingEventSeq.set(row.event_id, row.seq)
+  }
+
+  const recordStates = new Map<string, LocalRecordState>()
+  for (const row of recordRows) {
+    recordStates.set(recordStateKey(row.collection, row.record_id), {
+      collection: row.collection,
+      recordId: row.record_id,
+      rev: row.rev,
+      deleted: Boolean(row.deleted),
+      payload: Boolean(row.deleted) ? null : safeJsonParse<unknown>(row.payload, null),
+      updatedSeq: row.updated_seq,
+      updatedAt: row.updated_at,
+      clientId: row.client_id,
+      pendingEventId: null,
+    })
+  }
+
+  const pendingWrites: PendingPushWrite[] = []
+  const entriesByPendingEventId = new Map<string, Record<string, unknown>[]>()
+  const conflictSeqWaiters: Array<{ conflict: SyncConflict; eventId: string }> = []
+
+  const markEntriesAsDuplicate = (
+    eventId: string,
+    requestedRev: number,
+    seq: number,
+  ): void => {
+    const entries = entriesByPendingEventId.get(eventId)
+    if (!entries) return
+    for (const entry of entries) {
+      entry.seq = seq
+      entry.rev = requestedRev
+      entry.duplicate = true
+    }
+  }
+
+  // 按请求顺序在内存中模拟写入/冲突，再统一落库，保持与逐条处理一致的语义
+  for (const change of prepared) {
+    const { eventId, collection, recordId, op, baseRev, requestedRev } = change
+
     // 1. 幂等：同一用户下 eventId 已存在则直接视为已接受
-    const duplicate = await env.DB.prepare(
-      'SELECT seq FROM sync_changes WHERE user_id = ? AND event_id = ?',
-    )
-      .bind(user.id, eventId)
-      .first<{ seq: number }>()
-    if (duplicate) {
+    const existingSeq = existingEventSeq.get(eventId)
+    if (existingSeq !== undefined) {
       acceptedEventIds.push(eventId)
-      accepted.push({ eventId, collection, recordId, op, rev: requestedRev, seq: duplicate.seq, duplicate: true })
-      lastSeq = Math.max(lastSeq, duplicate.seq)
+      accepted.push({
+        eventId,
+        collection,
+        recordId,
+        op,
+        rev: requestedRev,
+        seq: existingSeq,
+        duplicate: true,
+      })
       continue
     }
 
-    // 2. 读取服务端当前状态，检查乐观并发冲突
-    const current = await env.DB.prepare(
-      `SELECT collection, record_id, rev, deleted, payload, updated_seq, updated_at, client_id
-       FROM sync_records
-       WHERE user_id = ? AND app_id = ? AND collection = ? AND record_id = ?`,
-    )
-      .bind(user.id, appId, collection, recordId)
-      .first<SyncRecordRow>()
+    // 同一请求内重复 eventId 跟随首次接受的写入结果
+    if (entriesByPendingEventId.has(eventId)) {
+      const duplicateEntry: Record<string, unknown> = {
+        eventId,
+        collection,
+        recordId,
+        op,
+        rev: requestedRev,
+        seq: 0,
+        duplicate: true,
+      }
+      acceptedEventIds.push(eventId)
+      accepted.push(duplicateEntry)
+      entriesByPendingEventId.get(eventId)!.push(duplicateEntry)
+      continue
+    }
 
+    // 2. 检查乐观并发冲突
+    const key = recordStateKey(collection, recordId)
+    const current = recordStates.get(key)
     const currentRev = current?.rev ?? 0
     if (current && currentRev > baseRev) {
-      conflicts.push({
+      const conflict: SyncConflict = {
         eventId,
         collection,
         recordId,
         baseRev,
         rev: requestedRev,
-        serverSeq: current.updated_seq,
+        serverSeq: current.pendingEventId ? 0 : (current.updatedSeq ?? 0),
         serverRecord: {
           collection: current.collection,
-          recordId: current.record_id,
+          recordId: current.recordId,
           rev: current.rev,
-          deleted: Boolean(current.deleted),
-          payload: Boolean(current.deleted) ? null : safeJsonParse<unknown>(current.payload, null),
-          updatedAt: current.updated_at,
-          clientId: current.client_id,
+          deleted: current.deleted,
+          payload: current.deleted ? null : current.payload,
+          updatedAt: current.updatedAt,
+          clientId: current.clientId,
         },
-      })
+      }
+      if (current.pendingEventId) {
+        conflictSeqWaiters.push({ conflict, eventId: current.pendingEventId })
+      }
+      conflicts.push(conflict)
       continue
     }
 
     const newRev = Math.max(requestedRev, currentRev + 1, baseRev + 1)
-    const deletedFlag = op === 'delete' ? 1 : 0
-
-    // 3. 原子写入变更日志与当前态快照
-    try {
-      const results = await env.DB.batch([
-        env.DB.prepare(
-          `INSERT INTO sync_changes
-             (user_id, app_id, collection, record_id, rev, op, payload, updated_at, client_id, event_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(user.id, appId, collection, recordId, newRev, op, payloadJson, updatedAt, clientId, eventId),
-        env.DB.prepare(
-          `INSERT INTO sync_records
-             (user_id, app_id, collection, record_id, rev, deleted, payload, updated_seq, updated_at, client_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT seq FROM sync_changes WHERE user_id = ? AND event_id = ?), ?, ?)
-           ON CONFLICT(user_id, app_id, collection, record_id) DO UPDATE SET
-             rev = excluded.rev,
-             deleted = excluded.deleted,
-             payload = excluded.payload,
-             updated_seq = excluded.updated_seq,
-             updated_at = excluded.updated_at,
-             client_id = excluded.client_id`,
-        ).bind(
-          user.id,
-          appId,
-          collection,
-          recordId,
-          newRev,
-          deletedFlag,
-          payloadJson,
-          user.id,
-          eventId,
-          updatedAt,
-          clientId,
-        ),
-      ])
-      const seq = Number(results[0]?.meta?.last_row_id ?? 0)
-      acceptedEventIds.push(eventId)
-      accepted.push({ eventId, collection, recordId, op, rev: newRev, seq })
-      lastSeq = Math.max(lastSeq, seq)
-    } catch (err) {
-      // 并发情况下 eventId 可能被另一请求先写入，按幂等语义处理
-      const retryDuplicate = await env.DB.prepare(
-        'SELECT seq FROM sync_changes WHERE user_id = ? AND event_id = ?',
-      )
-        .bind(user.id, eventId)
-        .first<{ seq: number }>()
-      if (retryDuplicate) {
-        acceptedEventIds.push(eventId)
-        accepted.push({ eventId, collection, recordId, op, rev: requestedRev, seq: retryDuplicate.seq, duplicate: true })
-        lastSeq = Math.max(lastSeq, retryDuplicate.seq)
-        continue
-      }
-      throw new HttpError(
-        500,
-        `写入同步变更失败：${err instanceof Error ? err.message : '未知错误'}`,
-        'sync_write_failed',
-      )
+    const deleted = op === 'delete'
+    const acceptedEntry: Record<string, unknown> = {
+      eventId,
+      collection,
+      recordId,
+      op,
+      rev: newRev,
+      seq: 0,
     }
+    acceptedEventIds.push(eventId)
+    accepted.push(acceptedEntry)
+    entriesByPendingEventId.set(eventId, [acceptedEntry])
+    pendingWrites.push({ change, newRev })
+    recordStates.set(key, {
+      collection,
+      recordId,
+      rev: newRev,
+      deleted,
+      payload: deleted || change.payloadJson === null
+        ? null
+        : safeJsonParse<unknown>(change.payloadJson, null),
+      updatedSeq: null,
+      updatedAt: change.updatedAt,
+      clientId,
+      pendingEventId: eventId,
+    })
+  }
+
+  const seqByEventId = new Map<string, number>()
+  for (let offset = 0; offset < pendingWrites.length; offset += PUSH_WRITE_BATCH_CHANGES) {
+    let chunk = pendingWrites.slice(offset, offset + PUSH_WRITE_BATCH_CHANGES)
+    for (let attempt = 0; chunk.length > 0; ) {
+      const statements = buildPushWriteStatements(env, user.id, appId, clientId, chunk)
+      try {
+        const results = await env.DB.batch(statements)
+        for (let i = 0; i < chunk.length; i += 1) {
+          const seq = Number(results[i * 2]?.meta?.last_row_id ?? 0)
+          seqByEventId.set(chunk[i]!.change.eventId, seq)
+        }
+        break
+      } catch (err) {
+        // 并发情况下部分 eventId 可能被另一请求先写入，按幂等语义跳过并重试剩余变更
+        const duplicated = await fetchExistingEventSeqs(
+          env,
+          user.id,
+          chunk.map((write) => write.change.eventId),
+        )
+        let skipped = 0
+        const remaining: PendingPushWrite[] = []
+        for (const write of chunk) {
+          const dupSeq = duplicated.get(write.change.eventId)
+          if (dupSeq !== undefined) {
+            seqByEventId.set(write.change.eventId, dupSeq)
+            markEntriesAsDuplicate(write.change.eventId, write.change.requestedRev, dupSeq)
+            skipped += 1
+          } else {
+            remaining.push(write)
+          }
+        }
+        if (skipped > 0 && remaining.length > 0 && attempt < 1) {
+          attempt += 1
+          chunk = remaining
+          continue
+        }
+        if (skipped > 0 && remaining.length === 0) {
+          chunk = []
+          break
+        }
+        throw new HttpError(
+          500,
+          `写入同步变更失败：${err instanceof Error ? err.message : '未知错误'}`,
+          'sync_write_failed',
+        )
+      }
+    }
+  }
+
+  for (const [eventId, entries] of entriesByPendingEventId) {
+    const seq = seqByEventId.get(eventId)
+    if (seq === undefined) continue
+    for (const entry of entries) {
+      entry.seq = seq
+    }
+  }
+  for (const waiter of conflictSeqWaiters) {
+    const seq = seqByEventId.get(waiter.eventId)
+    if (seq !== undefined) waiter.conflict.serverSeq = seq
+  }
+
+  let lastSeq = 0
+  for (const entry of accepted) {
+    const seq = Number(entry.seq)
+    if (Number.isFinite(seq)) lastSeq = Math.max(lastSeq, seq)
   }
 
   return jsonResponse({

@@ -359,6 +359,28 @@ describe('Mortix sync engine', () => {
     expect(await engine.getCursor()).toBe(0)
   })
 
+  it('flushes a large fine-grained outbox in multiple push batches', async () => {
+    const appId = nextAppId()
+    const { pushBodies } = installFetchMock({ loggedIn: true })
+    const engine = createMortixSyncEngine({ appId, autoFlush: false })
+
+    for (let i = 0; i < 250; i += 1) {
+      await engine.upsert('customer_transactions', `tx_${i}`, { id: `tx_${i}`, amount: i })
+    }
+    expect(await engine.getPendingCount()).toBe(250)
+
+    const result = await engine.flush()
+    expect(result.ok).toBe(true)
+    expect(result.accepted).toHaveLength(250)
+    expect(result.remaining).toBe(0)
+    expect(pushBodies.map((body) => body.changes.length)).toEqual([200, 50])
+    expect(await engine.getPendingCount()).toBe(0)
+
+    const next = await engine.upsert('customer_transactions', 'tx_0', { id: 'tx_0', amount: 999 })
+    expect(next.baseRev).toBe(1)
+    expect(next.rev).toBe(2)
+  })
+
   it('pulls changes with cursor pagination and applies server revisions to future writes', async () => {
     const appId = nextAppId()
     const { pullUrls } = installFetchMock({
