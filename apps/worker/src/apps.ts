@@ -187,6 +187,8 @@ function buildAppView(
     description: manifest?.description ?? '',
     author: manifest?.author,
     themeColor: manifest?.themeColor,
+    minHostVersion: manifest?.minHostVersion,
+    forceUpdate: manifest?.forceUpdate === true,
     visibility: row.visibility,
     tags: safeJsonParse<string[]>(row.tags_json, []),
     iconUrl,

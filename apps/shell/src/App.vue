@@ -22,6 +22,7 @@ import {
   shouldOpenIframeAppInNewWindow,
 } from './core/app-mode.js'
 import { setIframeAppOpenInNewWindow } from './core/iframe-apps.js'
+import { checkAppHostCompatibility } from './core/app-compat.js'
 import {
   getAppHomeUrl,
   isAppHomeLocation,
@@ -79,6 +80,10 @@ interface PendingAppUpdate {
   manifestUrl: string
   latestManifest: MortixAppManifest
   zipPackage?: PreparedZipPackage
+  forceUpdate: boolean
+  hostCompatible: boolean
+  hostCompatibilityMessage?: string
+  requiredHostVersion?: string
 }
 
 type HostMenuStatus = 'pending' | 'supported' | 'unsupported'
@@ -134,6 +139,12 @@ const updateVersions = computed<Record<string, string>>(() => {
   }
   return map
 })
+
+const forcedUpdateIds = computed<string[]>(() =>
+  Object.entries(availableUpdates.value)
+    .filter(([, result]) => result.hasUpdate && result.forceUpdate)
+    .map(([id]) => id),
+)
 
 const updateCount = computed(() => Object.keys(availableUpdates.value).length)
 
@@ -337,13 +348,44 @@ async function openApp(
   app: InstalledAppRecord,
   options?: { history?: 'push' | 'replace' | 'none'; forceEmbed?: boolean },
 ) {
+  let targetApp = app
+  const installedCompatibility = checkAppHostCompatibility(app.manifest)
+  if (!installedCompatibility.ok) {
+    pushToast(
+      installedCompatibility.message || '当前 Mortix 宿主版本过低，请先升级宿主',
+      'error',
+      6500,
+    )
+    return
+  }
+
+  const forcedUpdate = availableUpdates.value[app.id]
+  if (forcedUpdate?.hasUpdate && forcedUpdate.forceUpdate) {
+    if (!forcedUpdate.hostCompatible) {
+      pushToast(
+        forcedUpdate.hostCompatibilityMessage ||
+          '该应用新版本需要更新 Mortix 宿主后才能使用',
+        'error',
+        6500,
+      )
+      return
+    }
+    pushToast(`「${app.manifest.name}」需要更新到 v${forcedUpdate.latestVersion} 后才能打开`, 'info')
+    const updated = await applyAppUpdate(app, forcedUpdate)
+    if (!updated) {
+      openPendingUpdate(app, forcedUpdate)
+      return
+    }
+    targetApp = updated
+  }
+
   if (
-    isIframeApp(app) &&
+    isIframeApp(targetApp) &&
     !options?.forceEmbed &&
-    shouldOpenIframeAppInNewWindow(app) &&
+    shouldOpenIframeAppInNewWindow(targetApp) &&
     typeof window !== 'undefined'
   ) {
-    const url = getIframeAppUrl(app)
+    const url = getIframeAppUrl(targetApp)
     if (url) {
       const opened = window.open(url, '_blank')
       if (opened) {
@@ -353,7 +395,7 @@ async function openApp(
       pushToast('新窗口打开被浏览器拦截，已改为在容器内打开', 'warning')
     }
   }
-  if (!isIframeApp(app)) {
+  if (!isIframeApp(targetApp)) {
     if (!runtimeCapabilities.value.ok) {
       pushToast(runtimeCapabilities.value.message, 'error', 5500)
       return
@@ -365,8 +407,8 @@ async function openApp(
     }
   }
   const historyMode = options?.history ?? (activeApp.value ? 'replace' : 'push')
-  activateApp(app, historyMode)
-  void maybeAutoUpdateOpenedApp(app)
+  activateApp(targetApp, historyMode)
+  void maybeAutoUpdateOpenedApp(targetApp)
 }
 
 function closeActiveApp() {
@@ -423,7 +465,7 @@ function handlePopState() {
   if (activeApp.value?.id === requestedAppId) return
   const found = installedApps.value.find((a) => a.id === requestedAppId)
   if (found) {
-    activateApp(found, 'none')
+    void openApp(found, { history: 'none' })
   } else {
     syncUrlWithApp(null, 'replace')
     if (activeApp.value) {
@@ -595,9 +637,16 @@ async function checkAllInstalledUpdates(options?: { manual?: boolean }): Promise
     }
     availableUpdates.value = next
     for (const [id, result] of Object.entries(next)) {
-      if (!autoUpdateApps.value[id]) continue
       const app = appById.get(id)
-      if (app) void autoUpdateApp(app, result)
+      if (!app) continue
+      if (!result.hostCompatible && result.forceUpdate) {
+        openPendingUpdate(app, result)
+        continue
+      }
+      if (!result.hostCompatible) continue
+      if (result.forceUpdate || autoUpdateApps.value[id]) {
+        void autoUpdateApp(app, result)
+      }
     }
     const foundCount = Object.keys(next).length
     if (manual) {
@@ -640,31 +689,58 @@ async function performAppUpdate(
   return updated
 }
 
-async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResult): Promise<void> {
-  if (autoUpdatingIds.value.includes(app.id)) return
+async function applyAppUpdate(
+  app: InstalledAppRecord,
+  result: AppUpdateCheckResult,
+): Promise<InstalledAppRecord | null> {
+  if (!result.hostCompatible) {
+    pushToast(
+      result.hostCompatibilityMessage || '该应用新版本需要更新 Mortix 宿主后才能使用',
+      'error',
+      6500,
+    )
+    return null
+  }
+  if (autoUpdatingIds.value.includes(app.id)) return null
   autoUpdatingIds.value = [...autoUpdatingIds.value, app.id]
   try {
     const updated = await performAppUpdate(app, result.manifestUrl, result.zipPackage)
-    pushToast(`「${updated.manifest.name}」已自动更新到 v${updated.manifest.version}`, 'success')
+    pushToast(
+      result.forceUpdate
+        ? `「${updated.manifest.name}」已强制更新到 v${updated.manifest.version}`
+        : `「${updated.manifest.name}」已自动更新到 v${updated.manifest.version}`,
+      'success',
+    )
+    return updated
   } catch (err) {
     pushToast(
-      `「${app.manifest.name}」自动更新失败：${err instanceof Error ? err.message : '未知错误'}`,
-      'warning',
+      `「${app.manifest.name}」${result.forceUpdate ? '强制更新' : '自动更新'}失败：${err instanceof Error ? err.message : '未知错误'}`,
+      result.forceUpdate ? 'error' : 'warning',
       5500,
     )
+    return null
   } finally {
     autoUpdatingIds.value = autoUpdatingIds.value.filter((id) => id !== app.id)
   }
 }
 
+async function autoUpdateApp(app: InstalledAppRecord, result: AppUpdateCheckResult): Promise<void> {
+  const updated = await applyAppUpdate(app, result)
+  if (!updated && result.forceUpdate) {
+    openPendingUpdate(app, result)
+  }
+}
+
 async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> {
-  if (!autoUpdateApps.value[app.id] || !canCheckAppUpdate(app)) return
+  if (!canCheckAppUpdate(app)) return
   if (autoUpdatingIds.value.includes(app.id)) return
   await waitForShellUpdateCheck()
   if (isShellUpdatePending()) return
   const cached = availableUpdates.value[app.id]
   if (cached && cached.hasUpdate && cached.currentVersion === app.manifest.version) {
-    await autoUpdateApp(app, cached)
+    if (autoUpdateApps.value[app.id] || cached.forceUpdate) {
+      await autoUpdateApp(app, cached)
+    }
     return
   }
   if (autoUpdateCheckInFlight.has(app.id)) return
@@ -680,7 +756,20 @@ async function maybeAutoUpdateOpenedApp(app: InstalledAppRecord): Promise<void> 
       return
     }
     availableUpdates.value = { ...availableUpdates.value, [app.id]: result }
-    if (autoUpdateApps.value[app.id]) {
+    if (!result.hostCompatible) {
+      pushToast(
+        result.hostCompatibilityMessage || '该应用新版本需要更新 Mortix 宿主后才能使用',
+        'error',
+        6500,
+      )
+      if (result.forceUpdate) openPendingUpdate(app, result)
+      return
+    }
+    if (autoUpdateApps.value[app.id] || result.forceUpdate) {
+      if (result.forceUpdate && activeApp.value?.id === app.id) {
+        closeActiveApp()
+        pushToast(`「${app.manifest.name}」需要更新到 v${result.latestVersion} 后才能继续使用`, 'info')
+      }
       await autoUpdateApp(app, result)
     }
   } catch {
@@ -737,6 +826,10 @@ function openPendingUpdate(app: InstalledAppRecord, result: AppUpdateCheckResult
     manifestUrl: result.manifestUrl,
     latestManifest: result.manifest,
     zipPackage: result.zipPackage,
+    forceUpdate: result.forceUpdate,
+    hostCompatible: result.hostCompatible,
+    hostCompatibilityMessage: result.hostCompatibilityMessage,
+    requiredHostVersion: result.requiredHostVersion,
   }
 }
 
@@ -769,7 +862,7 @@ async function handleCheckUpdate(app: InstalledAppRecord) {
 }
 
 function cancelPendingUpdate() {
-  if (updatingApp.value) return
+  if (updatingApp.value || pendingUpdate.value?.forceUpdate) return
   pendingUpdate.value = null
   updateProgress.value = null
 }
@@ -788,9 +881,10 @@ async function confirmPendingUpdate() {
         updateProgress.value = progress
       },
     )
+    const wasForced = target.forceUpdate
     pendingUpdate.value = null
     pushToast(
-      `「${updated.manifest.name}」已更新到 v${updated.manifest.version}`,
+      `「${updated.manifest.name}」已${wasForced ? '强制' : ''}更新到 v${updated.manifest.version}`,
       'success',
     )
   } catch (err) {
@@ -1033,6 +1127,7 @@ onBeforeUnmount(() => {
         :apps="orderedApps"
         :checking-app-id="checkingAppId"
         :update-versions="updateVersions"
+        :forced-update-ids="forcedUpdateIds"
         :auto-update-apps="autoUpdateApps"
         :auto-updating-ids="autoUpdatingIds"
         @open="openApp"
@@ -1090,6 +1185,8 @@ onBeforeUnmount(() => {
       v-if="pendingUpdate"
       :app="pendingUpdate.app"
       :latest-manifest="pendingUpdate.latestManifest"
+      :force-update="pendingUpdate.forceUpdate"
+      :host-compatibility-message="pendingUpdate.hostCompatibilityMessage"
       :busy="updatingApp"
       :progress="updateProgress"
       @cancel="cancelPendingUpdate"

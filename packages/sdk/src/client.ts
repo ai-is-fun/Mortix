@@ -32,6 +32,16 @@ import type {
 
 const RPC_TIMEOUT_MS = 8000
 
+declare const __MORTIX_RUNTIME_VERSION__: string | undefined
+
+function resolveRuntimeVersion(): string {
+  return typeof __MORTIX_RUNTIME_VERSION__ === 'string' && __MORTIX_RUNTIME_VERSION__.trim()
+    ? __MORTIX_RUNTIME_VERSION__.trim()
+    : 'dev'
+}
+
+const MORTIX_RUNTIME_VERSION = resolveRuntimeVersion()
+
 function sanitizeHostMenuAnchor(input: unknown): MortixHostMenuAnchor | undefined {
   if (!input || typeof input !== 'object') return undefined
   const raw = input as Record<string, unknown>
@@ -316,6 +326,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
     return {
       appId,
       mode,
+      sdkVersion: MORTIX_RUNTIME_VERSION,
       storage: {
         get: <T = unknown>(key: string) => callHost<T | undefined>('storage.get', { key }),
         set: <T = unknown>(key: string, value: T) => callHost<void>('storage.set', { key, value }),
@@ -377,7 +388,14 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
       },
       notify: (message: string, variant: ToastVariant = 'info') =>
         callHost<void>('notify', { message, variant }),
-      getInfo: () => callHost<MortixAppInfo>('app.getInfo'),
+      getInfo: async () => {
+        const info = await callHost<MortixAppInfo>('app.getInfo')
+        return {
+          ...info,
+          sdkVersion: info.sdkVersion ?? MORTIX_RUNTIME_VERSION,
+          hostVersion: info.hostVersion ?? info.sdkVersion ?? MORTIX_RUNTIME_VERSION,
+        }
+      },
       theme: {
         get: () => callHost<ResolvedTheme>('theme.get'),
         onChange: (callback: (theme: ResolvedTheme) => void) => {
@@ -409,6 +427,7 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
   return {
     appId,
     mode: 'standalone',
+    sdkVersion: MORTIX_RUNTIME_VERSION,
     storage: {
       get: <T = unknown>(key: string) => idbGet<T>(appId, key),
       set: <T = unknown>(key: string, value: T) => idbSet<T>(appId, key, value),
@@ -432,6 +451,8 @@ export function createMortixApp(options?: { appId?: string }): MortixAppClient {
         name: record?.manifest.name ?? (typeof document !== 'undefined' ? document.title || appId : appId),
         version: record?.manifest.version ?? '0.1.0',
         mode: 'standalone',
+        sdkVersion: MORTIX_RUNTIME_VERSION,
+        hostVersion: MORTIX_RUNTIME_VERSION,
       }
     },
     theme: {

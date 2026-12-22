@@ -17,6 +17,7 @@
     "typecheck": "pnpm --filter @mortix/sdk --filter @mortix/example-notes --filter @mortix/example-pomodoro --filter @mortix/shell --filter @mortix/worker typecheck",
     "test": "pnpm --filter @mortix/sdk --filter @mortix/shell --filter @mortix/worker test",
     "pack:skill": "node scripts/pack-skill.mjs",
+    "verify:host": "node scripts/verify-host-runtime.mjs",
     "db:migrate:local": "wrangler d1 migrations apply mortix-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply mortix-db --remote"
   },

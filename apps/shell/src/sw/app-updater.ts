@@ -196,9 +196,7 @@ async function applyAppUpdate(
 }
 
 async function runAutoUpdate(appId: string, context: AutoUpdateContext): Promise<AutoUpdateOutcome> {
-  if (!(await isAutoUpdateEnabled(appId))) {
-    return { updated: false, appId, version: null }
-  }
+  const autoUpdateEnabled = await isAutoUpdateEnabled(appId)
 
   const lookup = await readInstalledAppWithRetry(appId)
   if (lookup.status !== 'found') {
@@ -226,6 +224,12 @@ async function runAutoUpdate(appId: string, context: AutoUpdateContext): Promise
     fallbackIconUrl: `${context.basePath}icons/icon-192.png`,
   })
   if (!check.hasUpdate) {
+    return { updated: false, appId, version: null }
+  }
+  if (!check.hostCompatible) {
+    return { updated: false, appId, version: null }
+  }
+  if (!autoUpdateEnabled && !check.forceUpdate) {
     return { updated: false, appId, version: null }
   }
 

@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { getMortixBasePath, withBase } from './base-url.js'
 import { detectRuntimeCapabilities, type RuntimeCapabilityCheck } from './runtime.js'
+import { SHELL_APP_VERSION, SHELL_BUILD_ID } from './shell-version.js'
 import {
   createShellUpdateController,
   SHELL_RELOAD_GUARD_KEY,
@@ -17,10 +18,7 @@ interface BeforeInstallPromptEvent extends Event {
 const RESUME_UPDATE_CHECK_COOLDOWN_MS = 5_000
 const SHELL_PERIODIC_UPDATE_CHECK_MS = 5 * 60_000
 
-export const SHELL_APP_VERSION =
-  typeof __MORTIX_APP_VERSION__ === 'string' ? __MORTIX_APP_VERSION__ : '0.0.0'
-export const SHELL_BUILD_ID =
-  typeof __MORTIX_BUILD_ID__ === 'string' ? __MORTIX_BUILD_ID__ : 'dev'
+export { SHELL_APP_VERSION, SHELL_BUILD_ID } from './shell-version.js'
 
 export const swReady = ref(false)
 export const swControlled = ref(false)

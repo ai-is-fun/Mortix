@@ -8,6 +8,8 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   app: InstalledAppRecord
   latestManifest: MortixAppManifest
+  forceUpdate?: boolean
+  hostCompatibilityMessage?: string
   busy?: boolean
   progress?: InstallProgress | null
 }>()
@@ -42,8 +44,12 @@ const progressLabel = computed(() => {
   }
 })
 
+function reloadHost() {
+  if (typeof window !== 'undefined') window.location.reload()
+}
+
 function handleKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !props.busy) {
+  if (event.key === 'Escape' && !props.busy && !props.forceUpdate) {
     emit('cancel')
   }
 }
@@ -58,7 +64,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="modal-backdrop" @click.self="!busy && emit('cancel')">
+  <div class="modal-backdrop" @click.self="!busy && !forceUpdate && emit('cancel')">
     <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="update-confirm-title">
       <div class="modal-head">
         <AppIcon
@@ -68,7 +74,9 @@ onBeforeUnmount(() => {
           :size="44"
         />
         <div class="modal-head-text">
-          <h2 id="update-confirm-title" class="modal-title">发现「{{ app.manifest.name }}」新版本</h2>
+          <h2 id="update-confirm-title" class="modal-title">
+            {{ forceUpdate ? '「' + app.manifest.name + '」需要强制更新' : '发现「' + app.manifest.name + '」新版本' }}
+          </h2>
           <div class="version-compare">
             <span class="ver-chip">v{{ app.manifest.version }}</span>
             <span class="ver-arrow" aria-hidden="true">→</span>
@@ -78,7 +86,16 @@ onBeforeUnmount(() => {
       </div>
 
       <p class="modal-desc">
-        新版本包含 {{ latestManifest.files.length }} 个应用文件。更新过程不会清除已保存的本地数据；如果暂不更新，当前版本仍可继续正常使用。
+        <template v-if="forceUpdate">
+          该版本包含必须升级的数据或同步格式变更，更新前旧版本将不能继续使用。更新过程不会清除已保存的本地数据。
+        </template>
+        <template v-else>
+          新版本包含 {{ latestManifest.files.length }} 个应用文件。更新过程不会清除已保存的本地数据；如果暂不更新，当前版本仍可继续正常使用。
+        </template>
+      </p>
+
+      <p v-if="hostCompatibilityMessage" class="modal-warning" role="alert">
+        {{ hostCompatibilityMessage }}
       </p>
 
       <div v-if="busy && progressLabel" class="update-progress" role="status" aria-live="polite">
@@ -87,6 +104,7 @@ onBeforeUnmount(() => {
 
       <div class="modal-actions">
         <button
+          v-if="!forceUpdate"
           id="btn-cancel-update"
           type="button"
           class="btn"
@@ -96,13 +114,23 @@ onBeforeUnmount(() => {
           暂不更新
         </button>
         <button
+          v-if="hostCompatibilityMessage"
+          id="btn-reload-host"
+          type="button"
+          class="btn btn-primary"
+          @click="reloadHost"
+        >
+          刷新重试宿主
+        </button>
+        <button
+          v-else
           id="btn-confirm-update"
           type="button"
           class="btn btn-primary"
           :disabled="busy"
           @click="emit('confirm')"
         >
-          {{ busy ? '正在更新...' : '立即更新' }}
+          {{ busy ? '正在更新...' : forceUpdate ? '必须更新' : '立即更新' }}
         </button>
       </div>
     </div>
@@ -169,6 +197,16 @@ onBeforeUnmount(() => {
   background: var(--bg-subtle);
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.modal-warning {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-surface));
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .modal-actions {

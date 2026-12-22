@@ -18,6 +18,8 @@ export interface MortixAppPluginOptions {
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
+  minHostVersion?: string
+  forceUpdate?: boolean
 }
 
 async function collectFiles(dir: string, rootDir: string, acc: string[] = []): Promise<string[]> {
@@ -95,6 +97,8 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         icons: options.icons,
         files,
         permissions: options.permissions,
+        minHostVersion: options.minHostVersion,
+        forceUpdate: options.forceUpdate,
       }
 
       const validated = validateAppManifest(rawManifest)

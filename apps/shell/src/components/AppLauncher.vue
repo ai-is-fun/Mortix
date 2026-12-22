@@ -13,6 +13,7 @@ const props = defineProps<{
   apps: InstalledAppRecord[]
   checkingAppId: string | null
   updateVersions?: Record<string, string>
+  forcedUpdateIds?: string[]
   autoUpdateApps?: Record<string, boolean>
   autoUpdatingIds?: string[]
 }>()
@@ -87,6 +88,9 @@ const menuAutoUpdate = computed(
 )
 const menuUpdateVersion = computed(() =>
   menuApp.value ? props.updateVersions?.[menuApp.value.id] : undefined,
+)
+const menuForceUpdate = computed(() =>
+  Boolean(menuApp.value && props.forcedUpdateIds?.includes(menuApp.value.id)),
 )
 const menuUpdateDisabled = computed(
   () => menuIsLocalZip.value || menuChecking.value || menuAutoUpdating.value,
@@ -412,9 +416,9 @@ onBeforeUnmount(() => {
               <span
                 v-else-if="updateVersions?.[app.id]"
                 class="tile-badge"
-                :title="`可更新到 v${updateVersions[app.id]}`"
+                :title="forcedUpdateIds?.includes(app.id) ? `必须更新到 v${updateVersions[app.id]}` : `可更新到 v${updateVersions[app.id]}`"
               >
-                新
+                {{ forcedUpdateIds?.includes(app.id) ? '必' : '新' }}
               </span>
             </div>
             <span class="tile-name" :title="app.manifest.name">{{ app.manifest.name }}</span>
@@ -472,7 +476,7 @@ onBeforeUnmount(() => {
               : menuChecking
                 ? '检查中...'
                 : menuUpdateVersion
-                  ? `更新到 v${menuUpdateVersion}`
+                  ? `${menuForceUpdate ? '必须更新到' : '更新到'} v${menuUpdateVersion}`
                   : '检查更新'
           }}
         </button>

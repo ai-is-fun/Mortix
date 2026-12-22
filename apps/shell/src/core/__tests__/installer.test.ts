@@ -314,13 +314,16 @@ describe('checkAppUpdate', () => {
 
     const result = await checkAppUpdate(existingRecord)
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       hasUpdate: true,
       currentVersion: '0.1.0',
       latestVersion: '0.2.0',
       manifestUrl: 'https://mortix.example.com/store/apps/quick-notes/mortix-manifest.json',
       manifest: v2Manifest,
+      forceUpdate: false,
+      hostCompatible: true,
     })
+    expect(result.hostVersion).toBeTruthy()
     expect(cacheStorage.open).not.toHaveBeenCalled()
     expect(cacheStorage.delete).not.toHaveBeenCalled()
     expect(mockPutInstalledApp).not.toHaveBeenCalled()
@@ -400,6 +403,41 @@ describe('ZIP package install and update behavior', () => {
     expect(putAssetIdx).toBeGreaterThan(-1)
     expect(putEntryIdx).toBeGreaterThan(putAssetIdx)
     expect(idbPutIdx).toBeGreaterThan(putEntryIdx)
+  })
+
+  it('rejects installing a package whose minHostVersion is newer than the current host', async () => {
+    const events: string[] = []
+    mockGetInstalledApp.mockResolvedValue(undefined)
+    mockPutInstalledApp.mockResolvedValue(undefined)
+
+    const incompatibleManifest = { ...v2Manifest, minHostVersion: '99.0.0' }
+    const zipBuf = makeSimpleZip({
+      'mortix-manifest.json': JSON.stringify(incompatibleManifest),
+      'index.html': '<html>future</html>',
+      'assets/new-b.js': '// future',
+      'icons/icon-192.png': new Uint8Array([137, 80, 78, 71]),
+    })
+
+    const { cache } = makeInMemoryCache({}, events)
+    stubEnvironment(cache, events, incompatibleManifest)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (url === 'https://cdn.example.com/apps/quick-notes.zip') {
+          return new Response(zipBuf, {
+            status: 200,
+            headers: { 'Content-Type': 'application/zip' },
+          })
+        }
+        return new Response('Not Found', { status: 404 })
+      }),
+    )
+
+    await expect(
+      installOrUpdateApp('https://cdn.example.com/apps/quick-notes.zip'),
+    ).rejects.toThrow(/minHostVersion|宿主版本|v99\.0\.0/)
+    expect(mockPutInstalledApp).not.toHaveBeenCalled()
   })
 
   it('reuses preloadedZip from fetchManifestPreview without triggering a second fetch', async () => {

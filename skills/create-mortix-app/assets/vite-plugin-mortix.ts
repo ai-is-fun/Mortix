@@ -24,6 +24,8 @@ export interface MortixAppManifest {
   backgroundColor?: string
   tags?: string[]
   visibility?: MortixAppVisibility
+  minHostVersion?: string
+  forceUpdate?: boolean
   entry: string
   icons: MortixAppIcon[]
   files: string[]
@@ -41,6 +43,8 @@ export interface MortixAppPluginOptions {
   backgroundColor?: string
   tags?: string[]
   visibility?: MortixAppVisibility
+  minHostVersion?: string
+  forceUpdate?: boolean
   entry?: string
   icons: MortixAppIcon[]
   permissions?: MortixPermission[]
@@ -189,6 +193,20 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  let minHostVersion: string | undefined
+  if (obj.minHostVersion !== undefined) {
+    if (
+      typeof obj.minHostVersion !== 'string' ||
+      !/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(obj.minHostVersion.trim())
+    ) {
+      throw new Error('[mortixAppPlugin] minHostVersion 必须为有效的语义化版本号（如 0.3.2）')
+    }
+    minHostVersion = obj.minHostVersion.trim()
+  }
+  if (obj.forceUpdate !== undefined && typeof obj.forceUpdate !== 'boolean') {
+    throw new Error('[mortixAppPlugin] forceUpdate 必须为布尔值')
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -233,6 +251,12 @@ function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (permissions) {
     manifest.permissions = permissions
+  }
+  if (minHostVersion) {
+    manifest.minHostVersion = minHostVersion
+  }
+  if (obj.forceUpdate === true) {
+    manifest.forceUpdate = true
   }
 
   return manifest
@@ -327,6 +351,8 @@ export function mortixAppPlugin(options: MortixAppPluginOptions): Plugin {
         backgroundColor: options.backgroundColor,
         tags: options.tags,
         visibility: options.visibility,
+        minHostVersion: options.minHostVersion,
+        forceUpdate: options.forceUpdate,
         entry,
         icons: options.icons,
         files,

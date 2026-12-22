@@ -999,6 +999,119 @@ export function renderUninstalledPage(appId: string, basePath = '/'): string {
 `
 }
 
+export interface HostIncompatibleInfo {
+  hostVersion: string
+  minHostVersion: string
+  message?: string | null
+}
+
+export function renderHostIncompatiblePage(
+  record: InstalledAppRecord,
+  compatibility: HostIncompatibleInfo,
+  basePath = '/',
+): string {
+  const base = normalizeBasePath(basePath)
+  const safeName = escapeHtml(record.manifest.name || record.id)
+  const safeHost = escapeHtml(compatibility.hostVersion)
+  const safeRequired = escapeHtml(compatibility.minHostVersion)
+  const faviconHref = escapeHtml(`${base}favicon.svg`)
+  const shellHref = escapeHtml(`${base}apps/`)
+  return `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>需要更新 Mortix 宿主 - ${safeName}</title>
+    <link rel="icon" type="image/svg+xml" href="${faviconHref}" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f7f7f5;
+        color: #18181b;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #e5e5e0;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #fef3c7;
+        color: #92400e;
+        margin-bottom: 14px;
+      }
+      h1 { margin: 0 0 10px; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+      p { margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #52525b; }
+      code {
+        background: #f4f4f2;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #18181b;
+        overflow-wrap: anywhere;
+        word-break: break-all;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: #18181b;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        border: none;
+        cursor: pointer;
+      }
+      .btn:hover { background: #27272a; }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111214; color: #f4f4f5; }
+        .card { background: #1a1c20; border-color: #2a2d34; }
+        .badge { background: #3a2f12; color: #fbbf24; }
+        p { color: #a1a1aa; }
+        code { background: #262930; color: #f4f4f5; }
+        .btn { background: #3b82f6; color: #ffffff; }
+        .btn:hover { background: #2563eb; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">需要更新 Mortix 宿主</div>
+      <h1>当前宿主版本过低，无法运行「${safeName}」</h1>
+      <p>
+        该应用要求 Mortix 宿主版本不低于 <code>v${safeRequired}</code>，当前宿主版本为 <code>v${safeHost}</code>。
+        请刷新页面或在启动台等待宿主完成更新后再打开应用。
+      </p>
+      <div class="actions">
+        <button class="btn" type="button" onclick="window.location.reload()">刷新重试</button>
+        <a class="btn" href="${shellHref}">返回 Mortix 启动台</a>
+      </div>
+    </main>
+  </body>
+</html>
+`
+}
+
 export function renderCacheMissingPage(record: InstalledAppRecord, basePath = '/'): string {
   const base = normalizeBasePath(basePath)
   const safeName = escapeHtml(record.manifest.name || record.id)

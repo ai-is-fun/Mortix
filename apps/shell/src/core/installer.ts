@@ -6,6 +6,7 @@ import {
   type InstallSourceType,
   type MortixAppManifest,
 } from '@mortix/sdk'
+import { assertAppHostCompatible } from './app-compat.js'
 import { getAppRouteBase, rebaseDeploymentUrl, withBase } from './base-url.js'
 import { deleteInstalledApp, getInstalledApp, putInstalledApp } from './db.js'
 import { swError } from './pwa.js'
@@ -197,6 +198,7 @@ export async function installFromZipPackage(
   },
 ): Promise<InstalledAppRecord> {
   const cacheStorage = assertInstallRuntimeReady()
+  assertAppHostCompatible(zipPackage.manifest)
   const assets = await extractPackageAssets(zipPackage, options.onProgress)
 
   return commitInstallerAssets({

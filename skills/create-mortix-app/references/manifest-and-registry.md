@@ -21,6 +21,8 @@ Mortix 在安装、预检与更新子应用时，会按 `validateAppManifest` �
 | `backgroundColor` | `string` | 否 | PWA 启动页背景色（缺省 `#ffffff`） |
 | `tags` | `string[]` | 否 | 应用标签（最多 20 个，自动去重）；上传到管理中心时会自动读取并填入标签输入框，同时与旧版本标签合并 |
 | `visibility` | `'public' \| 'protected' \| 'private'` | 否 | 应用初始可见性；上传到管理中心时会自动读取并填入「初始可见性」下拉框（更新已有应用时仍沿用旧版本可见性） |
+| `minHostVersion` | `string` | 否 | 应用要求的最低 Mortix 宿主版本（语义化版本，如 `"0.3.2"`）；宿主版本过低时会拒绝安装/更新并在启动阶段拦截应用 |
+| `forceUpdate` | `boolean` | 否 | 新版本是否要求旧版本强制升级；为 `true` 时宿主会跳过用户自动更新开关直接更新，更新前阻止旧版本继续打开 |
 | `entry` | `string` | 否 | 相对入口文件路径，默认 `"index.html"`；必须通过安全相对路径校验且包含在 `files` 中 |
 | `icons` | `MortixAppIcon[]` | 是 | 至少包含 1 个图标对象；推荐同时提供 `192x192` 与 `512x512` PNG |
 | `files` | `string[]` | 是 | 非空静态资源相对路径列表；所有构建产物都必须列出，否则离线访问会 404 |

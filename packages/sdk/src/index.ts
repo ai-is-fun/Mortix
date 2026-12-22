@@ -1,6 +1,7 @@
 export * from './protocol.js'
 export * from './types.js'
 export * from './validation.js'
+export * from './version.js'
 export * from './storage.js'
 export * from './sync.js'
 export { createMortixApp } from './client.js'

@@ -239,7 +239,7 @@ describe('SW standalone app auto-updater', () => {
     expect(fetchedUrls.some((url) => url.endsWith('assets/old-a.js'))).toBe(false)
   })
 
-  it('does nothing when auto-update is not enabled for the app', async () => {
+  it('does not update when auto-update is disabled and the release is not forced', async () => {
     const record = makeRecord()
     const { indexedDBMock, apps } = createFakeIndexedDb({
       settings: { autoUpdateApps: {} },
@@ -249,7 +249,16 @@ describe('SW standalone app auto-updater', () => {
 
     const { cache } = makeInMemoryCache({})
     vi.stubGlobal('caches', { open: vi.fn(async () => cache) })
-    const fetchMock = vi.fn()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('mortix-manifest.json')) {
+        return new Response(JSON.stringify(v2Manifest), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('Not Found', { status: 404 })
+    })
     vi.stubGlobal('fetch', fetchMock)
 
     const outcome = await autoUpdateAppIfEnabled('quick-notes', {
@@ -258,7 +267,84 @@ describe('SW standalone app auto-updater', () => {
     })
 
     expect(outcome).toEqual({ updated: false, appId: 'quick-notes', version: null })
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('mortix-manifest.json')
+    expect(cache.put).not.toHaveBeenCalled()
+    expect(apps['quick-notes']?.manifest.version).toBe('0.1.0')
+  })
+
+  it('forces an update even when auto-update is disabled when the manifest sets forceUpdate', async () => {
+    const record = makeRecord()
+    const { indexedDBMock, apps } = createFakeIndexedDb({
+      settings: { autoUpdateApps: {} },
+      apps: { 'quick-notes': record },
+    })
+    vi.stubGlobal('indexedDB', indexedDBMock)
+
+    const { cache, store } = makeInMemoryCache({
+      '/p/quick-notes/index.html': '<html>v0.1.0</html>',
+      '/p/quick-notes/assets/old-a.js': '// old',
+      '/p/quick-notes/icons/icon-192.png': 'png',
+    })
+    vi.stubGlobal('caches', { open: vi.fn(async () => cache) })
+    const forcedManifest = { ...v2Manifest, forceUpdate: true }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (url.endsWith('mortix-manifest.json')) {
+          return new Response(JSON.stringify(forcedManifest), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(`// ${url}`, { status: 200 })
+      }),
+    )
+
+    const outcome = await autoUpdateAppIfEnabled('quick-notes', {
+      origin: 'https://mortix.example.com',
+      basePath: '/',
+    })
+
+    expect(outcome).toEqual({ updated: true, appId: 'quick-notes', version: '0.2.0' })
+    expect(apps['quick-notes']?.manifest.version).toBe('0.2.0')
+    expect(store.has('/p/quick-notes/assets/new-b.js')).toBe(true)
+  })
+
+  it('blocks updates when the new version requires a newer host', async () => {
+    const record = makeRecord()
+    const { indexedDBMock, apps } = createFakeIndexedDb({
+      settings: { autoUpdateApps: { 'quick-notes': true } },
+      apps: { 'quick-notes': record },
+    })
+    vi.stubGlobal('indexedDB', indexedDBMock)
+
+    const { cache } = makeInMemoryCache({
+      '/p/quick-notes/index.html': '<html>v0.1.0</html>',
+    })
+    vi.stubGlobal('caches', { open: vi.fn(async () => cache) })
+    const incompatibleManifest = { ...v2Manifest, minHostVersion: '99.0.0' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (url.endsWith('mortix-manifest.json')) {
+          return new Response(JSON.stringify(incompatibleManifest), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response('Not Found', { status: 404 })
+      }),
+    )
+
+    const outcome = await autoUpdateAppIfEnabled('quick-notes', {
+      origin: 'https://mortix.example.com',
+      basePath: '/',
+    })
+
+    expect(outcome).toEqual({ updated: false, appId: 'quick-notes', version: null })
     expect(cache.put).not.toHaveBeenCalled()
     expect(apps['quick-notes']?.manifest.version).toBe('0.1.0')
   })

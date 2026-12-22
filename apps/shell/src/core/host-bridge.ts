@@ -17,6 +17,7 @@ import {
   type RpcResponse,
   type ToastVariant,
 } from '@mortix/sdk'
+import { SHELL_APP_VERSION } from './shell-version.js'
 import { getAppSyncEngine } from './sync.js'
 
 export interface HostBridgeOptions {
@@ -135,6 +136,8 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           name: app.manifest.name,
           version: app.manifest.version,
           mode: 'embedded' as const,
+          sdkVersion: SHELL_APP_VERSION,
+          hostVersion: SHELL_APP_VERSION,
         }
       }
       case 'host.menu.register': {

@@ -10,6 +10,7 @@ import {
   type MortixAppManifest,
 } from '@mortix/sdk'
 import { isIframeApp } from './app-mode.js'
+import { assertAppHostCompatible, checkAppHostCompatibility } from './app-compat.js'
 import { formatCacheStorageError } from './cache-errors.js'
 import { MORTIX_APP_META_FILE } from '../sw/virtual-host.js'
 import {
@@ -49,6 +50,11 @@ export interface AppUpdateCheckResult {
   manifestUrl: string
   manifest: MortixAppManifest
   zipPackage?: PreparedZipPackage
+  forceUpdate: boolean
+  hostCompatible: boolean
+  hostVersion: string
+  requiredHostVersion?: string
+  hostCompatibilityMessage?: string
 }
 
 export interface FetchManifestPreviewOptions {
@@ -274,7 +280,7 @@ export async function fetchManifestPreview(
 
 export async function checkAppUpdateForRecord(
   app: InstalledAppRecord,
-  options?: { sourceUrl?: string; fallbackIconUrl?: string },
+  options?: { sourceUrl?: string; fallbackIconUrl?: string; hostVersion?: string },
 ): Promise<AppUpdateCheckResult> {
   if (isIframeApp(app)) {
     throw new Error('该应用为在线网址应用，直接访问目标网址，无需检查更新')
@@ -295,12 +301,22 @@ export async function checkAppUpdateForRecord(
   if (preview.manifest.id !== app.id) {
     throw new Error(`远程清单 ID (${preview.manifest.id}) 与已安装应用 (${app.id}) 不匹配`)
   }
+  const compatibility = checkAppHostCompatibility(preview.manifest, options?.hostVersion)
   const result: AppUpdateCheckResult = {
     hasUpdate: preview.manifest.version !== app.manifest.version,
     currentVersion: app.manifest.version,
     latestVersion: preview.manifest.version,
     manifestUrl: preview.manifestUrl,
     manifest: preview.manifest,
+    forceUpdate: preview.manifest.forceUpdate === true,
+    hostCompatible: compatibility.ok,
+    hostVersion: compatibility.hostVersion,
+  }
+  if (compatibility.minHostVersion) {
+    result.requiredHostVersion = compatibility.minHostVersion
+  }
+  if (compatibility.message) {
+    result.hostCompatibilityMessage = compatibility.message
   }
   if (preview.zipPackage) {
     result.zipPackage = preview.zipPackage
@@ -375,6 +391,7 @@ async function downloadInBatches<T, R>(
 
 export async function commitAppAssets(params: CommitAppAssetsParams): Promise<InstalledAppRecord> {
   const { cacheStorage, manifest, sourceUrl, sourceType, routeBase, onProgress } = params
+  assertAppHostCompatible(manifest)
   const downloaded = [...params.assets]
   const totalCount = downloaded.length
   const totalBytes = downloaded.reduce((sum, asset) => sum + asset.buffer.byteLength, 0)

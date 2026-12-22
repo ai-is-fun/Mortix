@@ -33,6 +33,8 @@ Options:
   --background-color <hex>  Splash background color (e.g. "#ffffff")
   --tags <list>             Comma-separated tags (e.g. "效率,笔记")
   --visibility <value>      Initial visibility: public | protected | private
+  --min-host-version <ver>  Minimum required Mortix host version (semver, e.g. "0.3.2")
+  --force-update            Mark this release as a forced update
   --entry <rel-path>        HTML entry relative path (default: "index.html")
   --permissions <list>      Comma-separated permissions ("storage,notify")
   --no-strip-crossorigin    Do not strip crossorigin attributes from entry HTML
@@ -77,6 +79,7 @@ function parseArgs(argv) {
     ['--background-color', 'backgroundColor'],
     ['--tags', 'tags'],
     ['--visibility', 'visibility'],
+    ['--min-host-version', 'minHostVersion'],
     ['--entry', 'entry'],
     ['--permissions', 'permissions'],
   ])
@@ -89,6 +92,10 @@ function parseArgs(argv) {
     }
     if (arg === '--no-strip-crossorigin') {
       opts.stripCrossorigin = false
+      continue
+    }
+    if (arg === '--force-update') {
+      opts.forceUpdate = true
       continue
     }
 
@@ -264,6 +271,18 @@ function validateAndNormalizeManifest(raw) {
     }
   }
 
+  let minHostVersion
+  if (raw.minHostVersion !== undefined) {
+    const value = typeof raw.minHostVersion === 'string' ? raw.minHostVersion.trim() : ''
+    if (!/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value)) {
+      throw new Error('minHostVersion must be a valid semver string (e.g. 0.3.2)')
+    }
+    minHostVersion = value
+  }
+  if (raw.forceUpdate !== undefined && typeof raw.forceUpdate !== 'boolean') {
+    throw new Error('forceUpdate must be a boolean')
+  }
+
   let permissions
   if (raw.permissions !== undefined) {
     if (!Array.isArray(raw.permissions)) {
@@ -304,6 +323,12 @@ function validateAndNormalizeManifest(raw) {
   }
   if (typeof raw.visibility === 'string') {
     manifest.visibility = raw.visibility
+  }
+  if (minHostVersion) {
+    manifest.minHostVersion = minHostVersion
+  }
+  if (raw.forceUpdate === true) {
+    manifest.forceUpdate = true
   }
   if (permissions) {
     manifest.permissions = permissions
@@ -386,6 +411,8 @@ async function main() {
     backgroundColor: cli.backgroundColor ?? config.backgroundColor,
     tags,
     visibility: cli.visibility ?? config.visibility,
+    minHostVersion: cli.minHostVersion ?? config.minHostVersion,
+    forceUpdate: cli.forceUpdate ?? config.forceUpdate,
     entry,
     icons,
     files,

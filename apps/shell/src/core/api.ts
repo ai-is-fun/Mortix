@@ -23,6 +23,8 @@ export interface CloudApp {
   description: string
   author?: string
   themeColor?: string
+  minHostVersion?: string
+  forceUpdate?: boolean
   visibility: CloudAppVisibility
   tags: string[]
   iconUrl: string | null

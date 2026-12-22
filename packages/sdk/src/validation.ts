@@ -1,4 +1,5 @@
 import { MORTIX_DEFAULT_MANIFEST_FILE } from './protocol.js'
+import { parseSemver } from './version.js'
 import type {
   MortixAppIcon,
   MortixAppManifest,
@@ -200,6 +201,22 @@ export function validateAppManifest(raw: unknown): MortixAppManifest {
     }
   }
 
+  let minHostVersion: string | undefined
+  if (obj.minHostVersion !== undefined) {
+    if (
+      typeof obj.minHostVersion !== 'string' ||
+      !parseSemver(obj.minHostVersion)
+    ) {
+      throw new Error(
+        `minHostVersion 必须为有效的语义化版本号（如 0.3.2）：${String(obj.minHostVersion)}`,
+      )
+    }
+    minHostVersion = obj.minHostVersion.trim()
+  }
+  if (obj.forceUpdate !== undefined && typeof obj.forceUpdate !== 'boolean') {
+    throw new Error('forceUpdate 必须为布尔值')
+  }
+
   let permissions: MortixPermission[] | undefined
   if (obj.permissions !== undefined) {
     if (!Array.isArray(obj.permissions)) {
@@ -244,6 +261,12 @@ export function validateAppManifest(raw: unknown): MortixAppManifest {
   }
   if (permissions) {
     manifest.permissions = permissions
+  }
+  if (minHostVersion) {
+    manifest.minHostVersion = minHostVersion
+  }
+  if (obj.forceUpdate === true) {
+    manifest.forceUpdate = true
   }
 
   return manifest

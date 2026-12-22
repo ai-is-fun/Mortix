@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -44,6 +45,9 @@ if (existing) {
     minify: true,
     target: 'es2020',
     platform: 'browser',
+    define: {
+      __MORTIX_RUNTIME_VERSION__: JSON.stringify(pkg.version),
+    },
   })
   return result.outputFiles[0]?.text ?? ''
 }
@@ -244,6 +248,35 @@ function mortixShellSwPlugin(buildId: string, homeMode: 'intro' | 'apps'): Plugi
       const shellVersion = `${pkg.version}-${hash.digest('hex').slice(0, 10)}`
 
       const runtimeJs = await buildMortixRuntimeScript()
+      const runtimeSha256 = createHash('sha256').update(runtimeJs).digest('hex')
+      let sourceCommit = process.env.GITHUB_SHA?.trim() || ''
+      if (!sourceCommit) {
+        try {
+          sourceCommit = execSync('git rev-parse HEAD', {
+            cwd: shellRoot,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          })
+            .toString()
+            .trim()
+        } catch {
+          sourceCommit = 'unknown'
+        }
+      }
+      const hostVersionInfo = {
+        name: pkg.name,
+        version: pkg.version,
+        buildId,
+        shellVersion,
+        runtimeVersion: pkg.version,
+        runtimeSha256,
+        sourceCommit,
+        builtAt: new Date().toISOString(),
+      }
+      await fs.writeFile(
+        path.join(outDir, 'host-version.json'),
+        `${JSON.stringify(hostVersionInfo, null, 2)}\n`,
+        'utf8',
+      )
 
       await esbuild({
         entryPoints: [swEntry],

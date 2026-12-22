@@ -70,7 +70,7 @@
 | 数据同步 | `mortix.sync.{status,upsert,delete,flush,pull,getCursor,setCursor,getPendingCount,getConflicts,resolveConflict,clear}` | 登录态、请求、离线 outbox、游标、冲突全部由 SDK 处理 |
 | 主题 | `mortix.theme.{get,onChange}` | 跟随宿主或系统主题 |
 | 通知 | `mortix.notify(message, variant)` | 宿主统一 Toast / 独立态浮动提示 |
-| 应用信息 | `mortix.getInfo()` | 返回 id、name、version、mode |
+| 应用信息 | `mortix.getInfo()` | 返回 id、name、version、mode、sdkVersion、hostVersion |
 | 宿主菜单（可选收口） | `mortix.hostMenu.{register,open,openAppSwitcher}` | 子应用在自身 header 声明并唤起壳子菜单 / 应用切换弹窗；宿主默认隐藏自身 header，未探测到声明时自动恢复显示 |
 | 应用更新（可选收口） | `mortix.update.{check,apply}` | 由宿主/运行时统一处理子应用更新 |
 
@@ -83,8 +83,10 @@
 
 ## 5. 版本与兼容策略
 
-- SDK 版本随宿主一起发布，注入的 runtime 带明确版本号，子应用可读取 `mortix.sdkVersion`。
-- 子应用 manifest 可声明兼容的 SDK 版本范围；宿主按范围选择 runtime，不兼容时在启动阶段给出明确提示。
+- SDK 版本随宿主一起发布，注入的 runtime 带明确版本号，子应用可读取 `mortix.sdkVersion`，`mortix.getInfo()` 同时返回 `sdkVersion` 与 `hostVersion`。
+- 子应用 manifest 可声明 `minHostVersion`；宿主在安装、更新与启动（含 SW 虚拟主机）阶段校验，不兼容时拒绝安装/更新并给出明确提示。
+- 子应用 manifest 可声明 `forceUpdate: true`；宿主会跳过自动更新开关强制更新，更新完成前阻止旧版本打开，更新弹窗不可取消。
+- 线上宿主运行时版本可通过 `/api/host/version`（或构建产物 `host-version.json`）核对 `version`、`shellVersion`、`runtimeSha256` 与 `sourceCommit`，仓库提供 `pnpm verify:host <URL>` 与本地 HEAD 比对。
 - 旧子应用的 vendored client 在过渡期内继续工作，但技能与文档明确禁止再新增自建同步实现。
 - 过渡期结束后移除 `skills/create-mortix-app/assets/mortix-client.ts`，改为由 SDK 构建产物生成或直接不再分发。
 

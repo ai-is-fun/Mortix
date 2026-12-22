@@ -70,6 +70,47 @@ describe('validation utilities', () => {
     ).toThrow()
   })
 
+  it('validates host compatibility and force update manifest fields', () => {
+    const manifest = validateAppManifest({
+      schemaVersion: 1,
+      id: 'quick-notes',
+      name: '轻笔记',
+      version: '2.0.0',
+      description: 'Offline notes',
+      icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+      files: ['index.html'],
+      minHostVersion: '0.3.2',
+      forceUpdate: true,
+    })
+    expect(manifest.minHostVersion).toBe('0.3.2')
+    expect(manifest.forceUpdate).toBe(true)
+
+    expect(() =>
+      validateAppManifest({
+        schemaVersion: 1,
+        id: 'quick-notes',
+        name: '轻笔记',
+        version: '2.0.0',
+        description: 'Offline notes',
+        icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        files: ['index.html'],
+        minHostVersion: '0.3',
+      }),
+    ).toThrow(/minHostVersion/)
+    expect(() =>
+      validateAppManifest({
+        schemaVersion: 1,
+        id: 'quick-notes',
+        name: '轻笔记',
+        version: '2.0.0',
+        description: 'Offline notes',
+        icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        files: ['index.html'],
+        forceUpdate: 'yes',
+      }),
+    ).toThrow(/forceUpdate/)
+  })
+
   it('validates app manifest and ensures entry/icons are included', () => {
     const manifest = validateAppManifest({
       schemaVersion: 1,

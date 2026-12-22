@@ -61,6 +61,29 @@ function decodeParam(value: string): string {
   }
 }
 
+async function handleHostVersion(env: Env): Promise<Response> {
+  if (!env.ASSETS) {
+    return errorResponse(404, '未找到宿主版本信息', 'host_version_missing')
+  }
+  const assetRes = await env.ASSETS.fetch(
+    new Request('https://mortix.internal/host-version.json', {
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-store' },
+    }),
+  )
+  if (!assetRes.ok) {
+    return errorResponse(404, '未找到宿主版本信息', 'host_version_missing')
+  }
+  return new Response(await assetRes.text(), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
+
 async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   const { pathname } = url
   const method = request.method.toUpperCase()
@@ -287,6 +310,9 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     try {
+      if (url.pathname === '/api/host/version' && request.method === 'GET') {
+        return await handleHostVersion(env)
+      }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         if (request.method === 'OPTIONS') {
           return new Response(null, {

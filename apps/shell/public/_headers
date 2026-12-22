@@ -16,6 +16,9 @@
 /sw.js
   Cache-Control: no-cache
 
+/host-version.json
+  Cache-Control: no-cache
+
 /shell-manifest.webmanifest
   Cache-Control: no-cache
 

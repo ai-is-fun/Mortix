@@ -4,6 +4,7 @@ import {
   MORTIX_SHELL_CACHE_PREFIX,
 } from '@mortix/sdk'
 import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
+import { checkAppHostCompatibility } from '../core/app-compat.js'
 import { autoUpdateAppIfEnabled } from './app-updater.js'
 import { resolveInstalledApp, toCleanResponse } from './app-resolver.js'
 import {
@@ -21,6 +22,7 @@ import {
   normalizeBasePath,
   parseAppRoute,
   renderCacheMissingPage,
+  renderHostIncompatiblePage,
   renderUninstalledPage,
   resolveAppAssetUrl,
 } from './virtual-host.js'
@@ -173,6 +175,44 @@ async function handleAppRequest(request: Request, url: URL): Promise<Response> {
         return Response.redirect(externalUrl, 302)
       }
       return new Response('Invalid online app URL', { status: 400 })
+    }
+
+    const hostCompatibility = checkAppHostCompatibility(record.manifest, APP_VERSION)
+    if (!hostCompatibility.ok) {
+      const isHtmlNavigation =
+        request.mode === 'navigate' ||
+        parsed.relPath === '' ||
+        parsed.relPath.endsWith('.html')
+      if (isHtmlNavigation && hostCompatibility.minHostVersion) {
+        return new Response(
+          renderHostIncompatiblePage(
+            record,
+            {
+              hostVersion: hostCompatibility.hostVersion,
+              minHostVersion: hostCompatibility.minHostVersion,
+              message: hostCompatibility.message,
+            },
+            SCOPE_PATH,
+          ),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-store',
+            },
+          },
+        )
+      }
+      return new Response(
+        hostCompatibility.message || '当前 Mortix 宿主版本过低，请先升级宿主',
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        },
+      )
     }
 
     if (parsed.relPath === 'manifest.webmanifest') {

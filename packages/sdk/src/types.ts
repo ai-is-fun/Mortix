@@ -20,6 +20,10 @@ export interface MortixAppManifest {
   backgroundColor?: string
   tags?: string[]
   visibility?: MortixAppVisibility
+  /** 应用要求的最低 Mortix 宿主版本（语义化版本号，如 0.3.2） */
+  minHostVersion?: string
+  /** 新版本发布时是否要求旧版本在运行/同步前强制完成更新 */
+  forceUpdate?: boolean
   entry: string
   icons: MortixAppIcon[]
   files: string[]
@@ -159,6 +163,8 @@ export interface MortixAppInfo {
   name: string
   version: string
   mode: 'embedded' | 'standalone'
+  sdkVersion?: string
+  hostVersion?: string
 }
 
 export interface MortixAppStorage {
@@ -363,6 +369,7 @@ export interface MortixAppSync {
 export interface MortixAppClient {
   readonly appId: string
   readonly mode: 'embedded' | 'standalone'
+  readonly sdkVersion: string
   readonly storage: MortixAppStorage
   readonly sync: MortixAppSync
   readonly hostMenu: MortixHostMenu
