@@ -21,7 +21,7 @@ import { dismissToast, toasts } from '../core/toasts.js'
 .toast-stack {
   position: fixed;
   right: max(16px, env(safe-area-inset-right, 0px));
-  top: calc(16px + env(safe-area-inset-top, 0px));
+  top: calc(68px + env(safe-area-inset-top, 0px));
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -76,7 +76,7 @@ import { dismissToast, toasts } from '../core/toasts.js'
   .toast-stack {
     left: max(14px, env(safe-area-inset-left, 0px));
     right: max(14px, env(safe-area-inset-right, 0px));
-    top: calc(14px + env(safe-area-inset-top, 0px));
+    top: calc(60px + env(safe-area-inset-top, 0px));
     max-width: none;
   }
 }

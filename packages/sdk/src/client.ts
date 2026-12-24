@@ -171,7 +171,7 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
     Object.assign(container.style, {
       position: 'fixed',
       right: 'max(16px, env(safe-area-inset-right, 0px))',
-      top: 'calc(16px + env(safe-area-inset-top, 0px))',
+      top: 'calc(68px + env(safe-area-inset-top, 0px))',
       zIndex: '2147483646',
       display: 'flex',
       flexDirection: 'column',
