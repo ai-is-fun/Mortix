@@ -38,7 +38,7 @@ const mortix = createMortixApp({ appId: 'my-tool' })
 ### 运行模式 (`mortix.mode`)
 
 - `'embedded'`：在 Mortix 壳内的 `<iframe sandbox="allow-scripts allow-same-origin ...">` 中运行。所有 `storage`、`notify`、`theme`、`getInfo` 调用都通过 `postMessage` RPC 转发给宿主，由宿主按当前激活子应用的 `appId` 读写数据与弹出全局 Toast。
-- `'standalone'`：通过 `/p/<appId>/` 独立浏览器窗口、桌面/手机已安装 PWA，或本地 `vite dev` 运行。`storage` 直接读写同源 IndexedDB `mortix-app-data`；`notify` 自动渲染右下角安全区浮动提示条；`theme` 读取 `mortix-meta` / `localStorage('mortix:theme')` / 系统深浅色并监听系统切换。
+- `'standalone'`：通过 `/p/<appId>/` 独立浏览器窗口、桌面/手机已安装 PWA，或本地 `vite dev` 运行。`storage` 直接读写同源 IndexedDB `mortix-app-data`；`notify` 自动渲染右上角安全区浮动提示条；`theme` 读取 `mortix-meta` / `localStorage('mortix:theme')` / 系统深浅色并监听系统切换。
 
 ### 本地隔离存储 (`mortix.storage`)
 

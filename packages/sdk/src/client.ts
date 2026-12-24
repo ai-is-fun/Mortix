@@ -171,7 +171,7 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
     Object.assign(container.style, {
       position: 'fixed',
       right: 'max(16px, env(safe-area-inset-right, 0px))',
-      bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
+      top: 'calc(16px + env(safe-area-inset-top, 0px))',
       zIndex: '2147483646',
       display: 'flex',
       flexDirection: 'column',
@@ -207,7 +207,7 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
     wordBreak: 'break-word',
     boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
     opacity: '0',
-    transform: 'translateY(6px)',
+    transform: 'translateY(-6px)',
     transition: 'opacity 160ms ease, transform 160ms ease',
     pointerEvents: 'auto',
   })
@@ -220,7 +220,7 @@ function showStandaloneToast(message: string, variant: ToastVariant = 'info'): v
 
   setTimeout(() => {
     toast.style.opacity = '0'
-    toast.style.transform = 'translateY(6px)'
+    toast.style.transform = 'translateY(-6px)'
     setTimeout(() => {
       toast.remove()
       if (container && container.childElementCount === 0) {
