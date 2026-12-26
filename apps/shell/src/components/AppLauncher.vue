@@ -408,6 +408,27 @@ onBeforeUnmount(() => {
                 :size="64"
               />
               <span
+                v-if="isIframeApp(app)"
+                class="tile-web-badge"
+                title="第三方 URL 应用"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="11"
+                  height="11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3 12h18" />
+                  <ellipse cx="12" cy="12" rx="4" ry="9" />
+                </svg>
+              </span>
+              <span
                 v-if="checkingAppId === app.id || autoUpdatingIds?.includes(app.id)"
                 class="tile-spinner"
                 :title="autoUpdatingIds?.includes(app.id) ? '自动更新中...' : '检查更新中...'"
@@ -696,6 +717,22 @@ onBeforeUnmount(() => {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+.tile-web-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-surface);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
 }
 
 .tile-badge {
