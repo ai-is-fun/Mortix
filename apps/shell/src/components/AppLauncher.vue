@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import draggable from 'vuedraggable/src/vuedraggable'
+import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
+import type { Placement, ReferenceElement, VirtualElement } from '@floating-ui/vue'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
 import {
@@ -40,11 +42,21 @@ const draggingId = ref<string | null>(null)
 
 interface ContextMenuState {
   appId: string
-  x: number
-  y: number
 }
 
 const contextMenu = ref<ContextMenuState | null>(null)
+const menuReference = ref<ReferenceElement | null>(null)
+const menuFloating = ref<HTMLElement | null>(null)
+const menuPlacement = ref<Placement>('bottom')
+
+const { floatingStyles, isPositioned } = useFloating(menuReference, menuFloating, {
+  open: computed(() => contextMenu.value !== null),
+  placement: menuPlacement,
+  strategy: 'fixed',
+  transform: false,
+  middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
+  whileElementsMounted: autoUpdate,
+})
 
 const filteredApps = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -117,41 +129,36 @@ function activateTile(app: InstalledAppRecord) {
 
 function handleTileContextMenu(app: InstalledAppRecord, event: MouseEvent) {
   if (Date.now() < ignoreTouchContextMenuUntil) return
-  openContextMenu(app, event.clientX, event.clientY)
+  openContextMenuAtPoint(app, event.clientX, event.clientY)
 }
 
-function openContextMenu(app: InstalledAppRecord, x: number, y: number) {
+function createPointReference(x: number, y: number): VirtualElement {
+  return {
+    getBoundingClientRect: () => ({
+      x,
+      y,
+      left: x,
+      top: y,
+      right: x,
+      bottom: y,
+      width: 0,
+      height: 0,
+    }),
+  }
+}
+
+function openContextMenuAtPoint(app: InstalledAppRecord, x: number, y: number) {
   if (typeof window === 'undefined') return
-  const margin = 8
-  const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 320 : 250
-  const left = Math.min(Math.max(margin, x), Math.max(margin, window.innerWidth - menuWidth - margin))
-  const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - menuHeight - margin))
-  contextMenu.value = { appId: app.id, x: left, y: top }
+  menuPlacement.value = 'bottom-start'
+  menuReference.value = createPointReference(x, y)
+  contextMenu.value = { appId: app.id }
 }
 
 function openContextMenuForTile(app: InstalledAppRecord, tile: HTMLElement) {
   if (typeof window === 'undefined') return
-  const rect = tile.getBoundingClientRect()
-  const margin = 8
-  const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 320 : 250
-  const left = Math.min(
-    Math.max(margin, rect.left + rect.width / 2 - menuWidth / 2),
-    Math.max(margin, window.innerWidth - menuWidth - margin),
-  )
-  const spaceAbove = rect.top - margin
-  const spaceBelow = window.innerHeight - rect.bottom - margin
-  let top: number
-  if (spaceAbove >= menuHeight) {
-    top = rect.top - menuHeight - 6
-  } else if (spaceBelow >= menuHeight || spaceBelow >= spaceAbove) {
-    top = rect.bottom + 6
-  } else {
-    top = Math.max(margin, spaceAbove - 6)
-  }
-  top = Math.min(Math.max(margin, top), Math.max(margin, window.innerHeight - menuHeight - margin))
-  contextMenu.value = { appId: app.id, x: left, y: top }
+  menuPlacement.value = 'bottom'
+  menuReference.value = tile
+  contextMenu.value = { appId: app.id }
 }
 
 function openContextMenuFromElement(app: InstalledAppRecord, event: Event) {
@@ -159,13 +166,14 @@ function openContextMenuFromElement(app: InstalledAppRecord, event: Event) {
   const tile = current?.closest('.launcher-tile') as HTMLElement | null
   if (tile) {
     openContextMenuForTile(app, tile)
-  } else {
-    openContextMenu(app, window.innerWidth / 2, window.innerHeight / 2)
+  } else if (typeof window !== 'undefined') {
+    openContextMenuAtPoint(app, window.innerWidth / 2, window.innerHeight / 2)
   }
 }
 
 function closeContextMenu() {
   contextMenu.value = null
+  menuReference.value = null
   clearLongPressReleaseGuard()
   if (!draggingId.value) {
     suppressClickUntil = 0
@@ -313,21 +321,13 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   }
 }
 
-function handleViewportChange() {
-  closeContextMenu()
-}
-
 onMounted(() => {
   document.addEventListener('keydown', handleDocumentKeydown)
-  window.addEventListener('resize', handleViewportChange)
-  window.addEventListener('scroll', handleViewportChange, true)
 })
 
 onBeforeUnmount(() => {
   clearLongPressReleaseGuard()
   document.removeEventListener('keydown', handleDocumentKeydown)
-  window.removeEventListener('resize', handleViewportChange)
-  window.removeEventListener('scroll', handleViewportChange, true)
 })
 </script>
 
@@ -501,10 +501,12 @@ onBeforeUnmount(() => {
       />
       <div
         v-if="contextMenu && menuApp"
+        ref="menuFloating"
         class="launcher-menu"
+        :class="{ 'is-positioned': isPositioned }"
         role="menu"
         :aria-label="`${menuApp.manifest.name} 操作`"
-        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        :style="floatingStyles"
       >
         <div class="menu-app-head">
           <strong>{{ menuApp.manifest.name }}</strong>
@@ -927,7 +929,12 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
   transform-origin: center;
+  visibility: hidden;
   animation: launcher-menu-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.launcher-menu.is-positioned {
+  visibility: visible;
 }
 
 @keyframes launcher-backdrop-in {
