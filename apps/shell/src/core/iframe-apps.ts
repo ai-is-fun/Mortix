@@ -120,6 +120,45 @@ export async function installIframeApp(input: IframeAppInput): Promise<InstallIf
   return { record, created: true }
 }
 
+export async function updateIframeApp(
+  appId: string,
+  input: IframeAppInput,
+  now = Date.now(),
+): Promise<InstalledAppRecord> {
+  const existing = await getInstalledApp(appId)
+  if (!existing || !isIframeApp(existing)) {
+    throw new Error('未找到该在线网址应用')
+  }
+  const url = normalizeIframeAppUrl(input.url)
+  const nextId = createIframeAppId(url)
+  if (nextId !== existing.id) {
+    const conflict = await getInstalledApp(nextId)
+    if (conflict) {
+      throw new Error('该网址应用已存在')
+    }
+  }
+  const name = (input.name ?? '').trim() || deriveIframeAppName(url)
+  const description =
+    (input.description ?? '').trim() ||
+    `在线网址应用（iframe 嵌入 ${url.origin}），需要联网访问，不支持离线缓存与安装到桌面。`
+  const iconUrl =
+    normalizeOptionalHttpUrl(input.iconUrl, '图标 URL') ?? `${url.origin}/favicon.ico`
+  const updated: InstalledAppRecord = {
+    ...existing,
+    manifest: {
+      ...existing.manifest,
+      name,
+      description,
+      icons: [{ src: iconUrl, sizes: 'any' }],
+    },
+    sourceUrl: url.toString(),
+    openInNewWindow: input.openInNewWindow === true,
+    updatedAt: now,
+  }
+  await putInstalledApp(updated)
+  return updated
+}
+
 export async function setIframeAppOpenInNewWindow(
   appId: string,
   openInNewWindow: boolean,

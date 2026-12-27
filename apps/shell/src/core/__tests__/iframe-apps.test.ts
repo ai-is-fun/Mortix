@@ -20,6 +20,7 @@ import {
   installIframeApp,
   normalizeIframeAppUrl,
   setIframeAppOpenInNewWindow,
+  updateIframeApp,
 } from '../iframe-apps.js'
 import { checkAppUpdate } from '../installer.js'
 
@@ -113,6 +114,53 @@ describe('iframe (online URL) apps', () => {
 
     mockGetInstalledApp.mockResolvedValueOnce(undefined)
     await expect(setIframeAppOpenInNewWindow('missing-app', true)).rejects.toThrow('未找到')
+  })
+
+  it('updates an installed iframe app while keeping its id', async () => {
+    const record = buildIframeAppRecord({ url: 'https://app.example.com' }, 100)
+    mockGetInstalledApp.mockResolvedValueOnce(record)
+    mockPutInstalledApp.mockResolvedValueOnce(undefined)
+
+    const updated = await updateIframeApp(
+      record.id,
+      {
+        url: 'https://app.example.com/board',
+        name: '  新看板  ',
+        description: '新的描述',
+        iconUrl: 'https://cdn.example.com/icon.png',
+        openInNewWindow: true,
+      },
+      200,
+    )
+
+    expect(updated.id).toBe(record.id)
+    expect(updated.installedAt).toBe(100)
+    expect(updated.updatedAt).toBe(200)
+    expect(updated.sourceUrl).toBe('https://app.example.com/board')
+    expect(updated.manifest.name).toBe('新看板')
+    expect(updated.manifest.description).toBe('新的描述')
+    expect(updated.manifest.icons).toEqual([
+      { src: 'https://cdn.example.com/icon.png', sizes: 'any' },
+    ])
+    expect(updated.openInNewWindow).toBe(true)
+    expect(mockPutInstalledApp).toHaveBeenCalledWith(updated)
+
+    mockGetInstalledApp.mockResolvedValueOnce(undefined)
+    await expect(updateIframeApp('missing-app', { url: 'https://app.example.com' })).rejects.toThrow(
+      '未找到',
+    )
+  })
+
+  it('rejects editing an iframe app to a URL that another app already uses', async () => {
+    const record = buildIframeAppRecord({ url: 'https://app.example.com' })
+    const conflict = buildIframeAppRecord({ url: 'https://other.example.com' })
+    mockGetInstalledApp.mockResolvedValueOnce(record)
+    mockGetInstalledApp.mockResolvedValueOnce(conflict)
+
+    await expect(
+      updateIframeApp(record.id, { url: 'https://other.example.com' }),
+    ).rejects.toThrow('该网址应用已存在')
+    expect(mockPutInstalledApp).not.toHaveBeenCalled()
   })
 
   it('supports custom icon URL and rejects unsafe icon URLs', () => {

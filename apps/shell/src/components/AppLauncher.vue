@@ -3,7 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import draggable from 'vuedraggable/src/vuedraggable'
 import type { InstalledAppRecord } from '@mortix/sdk'
 import { withBase } from '../core/base-url.js'
-import { getIframeAppUrl, isIframeApp } from '../core/app-mode.js'
+import {
+  getIframeAppUrl,
+  isIframeApp,
+  shouldOpenIframeAppInNewWindow,
+} from '../core/app-mode.js'
 import { getAppIconSrc } from '../core/iframe-apps.js'
 import AppIcon from './AppIcon.vue'
 
@@ -25,6 +29,7 @@ const emit = defineEmits<{
   (e: 'checkUpdate', app: InstalledAppRecord): void
   (e: 'toggleAutoUpdate', app: InstalledAppRecord, enabled: boolean): void
   (e: 'toggleOpenInNewWindow', app: InstalledAppRecord, enabled: boolean): void
+  (e: 'edit', app: InstalledAppRecord): void
   (e: 'uninstall', app: InstalledAppRecord): void
   (e: 'reorder', orderIds: string[]): void
   (e: 'openDiscover'): void
@@ -119,7 +124,7 @@ function openContextMenu(app: InstalledAppRecord, x: number, y: number) {
   if (typeof window === 'undefined') return
   const margin = 8
   const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 280 : 250
+  const menuHeight = isIframeApp(app) ? 320 : 250
   const left = Math.min(Math.max(margin, x), Math.max(margin, window.innerWidth - menuWidth - margin))
   const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - menuHeight - margin))
   contextMenu.value = { appId: app.id, x: left, y: top }
@@ -130,7 +135,7 @@ function openContextMenuForTile(app: InstalledAppRecord, tile: HTMLElement) {
   const rect = tile.getBoundingClientRect()
   const margin = 8
   const menuWidth = 200
-  const menuHeight = isIframeApp(app) ? 280 : 250
+  const menuHeight = isIframeApp(app) ? 320 : 250
   const left = Math.min(
     Math.max(margin, rect.left + rect.width / 2 - menuWidth / 2),
     Math.max(margin, window.innerWidth - menuWidth - margin),
@@ -197,6 +202,11 @@ function menuToggleAutoUpdate(app: InstalledAppRecord) {
 function menuInstallDesktop(app: InstalledAppRecord) {
   closeContextMenu()
   emit('installDesktop', app)
+}
+
+function menuEdit(app: InstalledAppRecord) {
+  closeContextMenu()
+  emit('edit', app)
 }
 
 function menuUninstall(app: InstalledAppRecord) {
@@ -429,6 +439,27 @@ onBeforeUnmount(() => {
                 </svg>
               </span>
               <span
+                v-if="shouldOpenIframeAppInNewWindow(app)"
+                class="tile-new-window-badge"
+                title="默认在新窗口打开"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="11"
+                  height="11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M14 4h6v6" />
+                  <path d="M20 4l-9 9" />
+                  <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+                </svg>
+              </span>
+              <span
                 v-if="checkingAppId === app.id || autoUpdatingIds?.includes(app.id)"
                 class="tile-spinner"
                 :title="autoUpdatingIds?.includes(app.id) ? '自动更新中...' : '检查更新中...'"
@@ -583,6 +614,15 @@ onBeforeUnmount(() => {
           </span>
           自动更新
         </button>
+        <button
+          v-if="menuIsIframe"
+          type="button"
+          class="launcher-menu-item"
+          role="menuitem"
+          @click="menuEdit(menuApp)"
+        >
+          编辑应用
+        </button>
         <div class="menu-divider" />
         <button
           type="button"
@@ -731,6 +771,22 @@ onBeforeUnmount(() => {
   background: var(--bg-surface);
   color: var(--accent);
   border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+}
+
+.tile-new-window-badge {
+  position: absolute;
+  left: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #ffffff;
+  border: 1px solid var(--bg-surface);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
   pointer-events: none;
 }

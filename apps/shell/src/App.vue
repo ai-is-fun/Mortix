@@ -66,6 +66,7 @@ import AdminModal from './components/AdminModal.vue'
 import AppLauncher from './components/AppLauncher.vue'
 import AppViewport from './components/AppViewport.vue'
 import AuthModal from './components/AuthModal.vue'
+import EditWebAppModal from './components/EditWebAppModal.vue'
 import InstallGuideModal from './components/InstallGuideModal.vue'
 import LandingPage from './components/LandingPage.vue'
 import ShellUpdateNotice from './components/ShellUpdateNotice.vue'
@@ -103,6 +104,7 @@ const showDiscoverModal = ref(false)
 const showAdminModal = ref(false)
 
 const installGuideApp = ref<InstalledAppRecord | null>(null)
+const editWebAppTarget = ref<InstalledAppRecord | null>(null)
 const uninstallTarget = ref<InstalledAppRecord | null>(null)
 const uninstalling = ref(false)
 const checkingAppId = ref<string | null>(null)
@@ -801,6 +803,12 @@ function handleOpenIframeAppInFrame(app: InstalledAppRecord) {
   void openApp(app, { forceEmbed: true })
 }
 
+async function handleWebAppUpdated(record: InstalledAppRecord) {
+  editWebAppTarget.value = null
+  await reloadApps()
+  void record
+}
+
 async function handleToggleAutoUpdate(app: InstalledAppRecord, enabled: boolean): Promise<void> {
   if (!canCheckAppUpdate(app)) {
     pushToast('该应用不支持自动更新', 'info')
@@ -1136,6 +1144,7 @@ onBeforeUnmount(() => {
         @check-update="handleCheckUpdate"
         @toggle-auto-update="handleToggleAutoUpdate"
         @toggle-open-in-new-window="handleToggleOpenInNewWindow"
+        @edit="editWebAppTarget = $event"
         @uninstall="uninstallTarget = $event"
         @reorder="handleLauncherReorder"
         @open-discover="openDiscoverModal"
@@ -1171,6 +1180,13 @@ onBeforeUnmount(() => {
       v-if="installGuideApp"
       :app="installGuideApp"
       @close="installGuideApp = null"
+    />
+
+    <EditWebAppModal
+      v-if="editWebAppTarget"
+      :app="editWebAppTarget"
+      @close="editWebAppTarget = null"
+      @updated="handleWebAppUpdated"
     />
 
     <UninstallModal
