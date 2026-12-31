@@ -213,12 +213,14 @@ export function uploadApp(
   file: File,
   visibility: AppVisibility,
   tags: string,
+  forceUpdate: boolean,
   onProgress?: (percent: number) => void,
 ): Promise<AdminApp> {
   const form = new FormData()
   form.append('package', file)
   form.append('visibility', visibility)
   form.append('tags', tags)
+  form.append('forceUpdate', forceUpdate ? 'true' : 'false')
 
   return new Promise<AdminApp>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -252,7 +254,7 @@ export function uploadApp(
 
 export async function updateApp(
   appId: string,
-  patch: { visibility?: AppVisibility; tags?: string[] },
+  patch: { visibility?: AppVisibility; tags?: string[]; forceUpdate?: boolean },
 ): Promise<AdminApp> {
   const data = await request<{ app: AdminApp }>(`/api/admin/apps/${encodeURIComponent(appId)}`, {
     method: 'PATCH',

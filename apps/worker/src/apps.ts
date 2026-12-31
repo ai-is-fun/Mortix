@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync } from 'fflate'
 import {
   isValidAppId,
   validateAppManifest,
@@ -22,6 +22,7 @@ const MANIFEST_FILE_NAME = 'mortix-manifest.json'
 interface AppJoinedRow {
   id: string
   visibility: AppVisibility
+  force_update: number
   tags_json: string
   created_at: number
   updated_at: number
@@ -49,6 +50,33 @@ function parseVisibility(raw: unknown, fallback: AppVisibility = 'protected'): A
   if (raw === undefined || raw === null || raw === '') return fallback
   if (raw === 'public' || raw === 'protected' || raw === 'private') return raw
   throw new HttpError(400, 'visibility 只能为 public、protected 或 private', 'invalid_visibility')
+}
+
+function parseForceUpdate(raw: unknown, fallback = false): boolean {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  if (typeof raw === 'boolean') return raw
+  if (typeof raw === 'string') {
+    const value = raw.trim().toLowerCase()
+    if (value === 'true' || value === '1' || value === 'on') return true
+    if (value === 'false' || value === '0' || value === 'off') return false
+  }
+  throw new HttpError(400, 'forceUpdate 必须为布尔值', 'invalid_force_update')
+}
+
+function manifestJsonWithForceUpdate(manifestJson: string, forceUpdate: boolean): string {
+  const manifest = safeJsonParse<Record<string, unknown> | null>(manifestJson, null)
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return manifestJson
+  if (forceUpdate) {
+    manifest.forceUpdate = true
+  } else {
+    delete manifest.forceUpdate
+  }
+  return JSON.stringify(manifest)
+}
+
+function manifestDeclaresForceUpdate(manifestJson: string): boolean {
+  const manifest = safeJsonParse<Record<string, unknown> | null>(manifestJson, null)
+  return manifest?.forceUpdate === true
 }
 
 function normalizeTags(values: unknown[]): string[] {
@@ -188,7 +216,7 @@ function buildAppView(
     author: manifest?.author,
     themeColor: manifest?.themeColor,
     minHostVersion: manifest?.minHostVersion,
-    forceUpdate: manifest?.forceUpdate === true,
+    forceUpdate: row.force_update === 1,
     visibility: row.visibility,
     tags: safeJsonParse<string[]>(row.tags_json, []),
     iconUrl,
@@ -203,7 +231,7 @@ function buildAppView(
 }
 
 const APP_JOIN_SQL = `
-  SELECT a.id, a.visibility, a.tags_json, a.created_at, a.updated_at, a.created_by,
+  SELECT a.id, a.visibility, a.force_update, a.tags_json, a.created_at, a.updated_at, a.created_by,
          v.id AS version_id, v.version, v.manifest_json, v.package_key, v.package_size,
          v.package_sha256, v.icon_key, v.icon_content_type, v.created_at AS version_created_at
   FROM apps a
@@ -267,7 +295,7 @@ export async function handlePublicGetManifest(
   const granted = user ? await loadGrantedAppIds(env, user.id) : new Set<string>()
   const access = computeAccess({ id: row.id, visibility: row.visibility }, user, granted)
   if (!access.canSee) throw new HttpError(404, '应用不存在或无权访问', 'app_not_found')
-  return new Response(row.manifest_json, {
+  return new Response(manifestJsonWithForceUpdate(row.manifest_json, row.force_update === 1), {
     status: 200,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -297,15 +325,43 @@ export async function handlePublicGetPackage(
   const object = await env.APP_BUCKET.get(row.package_key)
   if (!object) throw new HttpError(404, '应用安装包不存在', 'package_not_found')
 
+  const forceUpdate = row.force_update === 1
+  const shouldPatchManifest = forceUpdate || manifestDeclaresForceUpdate(row.manifest_json)
+  let body: ReadableStream | Uint8Array = object.body
+  let contentLength = object.size
+
+  if (shouldPatchManifest) {
+    const rawZip = new Uint8Array(await object.arrayBuffer())
+    const entries = unzipSync(rawZip)
+    const manifestEntry = Object.keys(entries).find((name) => {
+      const normalized = normalizeZipPath(name)
+      return normalized === MANIFEST_FILE_NAME || normalized.endsWith(`/${MANIFEST_FILE_NAME}`)
+    })
+    if (manifestEntry) {
+      const manifestBytes = entries[manifestEntry]!
+      const manifestText = new TextDecoder().decode(manifestBytes)
+      const patchedText = manifestJsonWithForceUpdate(manifestText, forceUpdate)
+      if (patchedText !== manifestText) {
+        const encoded = new TextEncoder().encode(patchedText)
+        const manifestOut = new Uint8Array(encoded.byteLength)
+        manifestOut.set(encoded)
+        entries[manifestEntry] = manifestOut
+        const patchedZip = zipSync(entries)
+        body = patchedZip
+        contentLength = patchedZip.byteLength
+      }
+    }
+  }
+
   const headers = new Headers()
   headers.set('Content-Type', 'application/zip')
   const safeVersion = row.version.replace(/[^a-zA-Z0-9._-]/g, '_')
   headers.set('Content-Disposition', `attachment; filename="${row.id}-${safeVersion}.zip"`)
-  headers.set('Content-Length', String(object.size))
+  headers.set('Content-Length', String(contentLength))
   headers.set('Cache-Control', 'no-store')
   headers.set('X-Content-Type-Options', 'nosniff')
-  if (object.httpEtag) headers.set('ETag', object.httpEtag)
-  return new Response(object.body, { status: 200, headers })
+  if (!shouldPatchManifest && object.httpEtag) headers.set('ETag', object.httpEtag)
+  return new Response(body, { status: 200, headers })
 }
 
 export async function handlePublicGetIcon(
@@ -442,6 +498,27 @@ export async function uploadAppPackage(
   } catch (err) {
     throw new HttpError(400, err instanceof Error ? err.message : '应用清单校验失败', 'invalid_manifest')
   }
+  // 强制更新由管理端按应用配置，忽略应用包清单里自带的 forceUpdate 声明
+  if (manifest.forceUpdate !== undefined) {
+    delete manifest.forceUpdate
+  }
+  let storedZipBytes = zipBytes
+  if (
+    manifestRaw &&
+    typeof manifestRaw === 'object' &&
+    !Array.isArray(manifestRaw) &&
+    Object.prototype.hasOwnProperty.call(manifestRaw, 'forceUpdate')
+  ) {
+    const normalizedEntries: Record<string, Uint8Array> = {}
+    for (const [name, data] of files) {
+      normalizedEntries[name] = data
+    }
+    const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`)
+    const manifestOut = new Uint8Array(encoded.byteLength)
+    manifestOut.set(encoded)
+    normalizedEntries[manifestPath] = manifestOut
+    storedZipBytes = zipSync(normalizedEntries)
+  }
 
   const missingFiles = manifest.files.filter((rel) => !files.has(`${basePrefix}${rel}`))
   if (missingFiles.length > 0) {
@@ -465,10 +542,16 @@ export async function uploadAppPackage(
   }
 
   const existingApp = await env.DB.prepare(
-    'SELECT id, visibility, tags_json, created_by FROM apps WHERE id = ?',
+    'SELECT id, visibility, force_update, tags_json, created_by FROM apps WHERE id = ?',
   )
     .bind(manifest.id)
-    .first<{ id: string; visibility: AppVisibility; tags_json: string; created_by: string | null }>()
+    .first<{
+      id: string
+      visibility: AppVisibility
+      force_update: number
+      tags_json: string
+      created_by: string | null
+    }>()
 
   if (existingApp && options.restrictOwnership && existingApp.created_by !== actor.id) {
     throw new HttpError(403, '只能更新由该用户创建的应用', 'app_not_owned')
@@ -490,8 +573,13 @@ export async function uploadAppPackage(
     typeof formTags === 'string' && formTags.trim() ? parseTags(formTags) : []
   // 自动读取应用包内清单的 tags，并与旧版本标签及上传时填写的补充标签合并
   const tags = mergeTags(existingTags, manifest.tags ?? [], extraFormTags)
+  const forceUpdate = parseForceUpdate(
+    form.get('forceUpdate'),
+    existingApp ? existingApp.force_update === 1 : false,
+  )
 
-  const sha256 = await sha256HexFromBytes(zipBytes)
+  const sha256 = await sha256HexFromBytes(storedZipBytes)
+  const storedFileSize = storedZipBytes.byteLength
   const now = Date.now()
   const versionId = randomId('ver')
   const packageKey = `app-packages/${manifest.id}/${manifest.version}/${sha256.slice(0, 12)}-${now}.zip`
@@ -519,7 +607,7 @@ export async function uploadAppPackage(
     .all<{ id: string; package_key: string; icon_key: string | null }>()
 
   try {
-    await env.APP_BUCKET.put(packageKey, zipBytes, {
+    await env.APP_BUCKET.put(packageKey, storedZipBytes, {
       httpMetadata: { contentType: 'application/zip' },
       customMetadata: {
         appId: manifest.id,
@@ -536,13 +624,14 @@ export async function uploadAppPackage(
 
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO apps (id, visibility, tags_json, created_at, updated_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO apps (id, visibility, force_update, tags_json, created_at, updated_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          visibility = excluded.visibility,
+         force_update = excluded.force_update,
          tags_json = excluded.tags_json,
          updated_at = excluded.updated_at`,
-    ).bind(manifest.id, visibility, JSON.stringify(tags), now, now, actor.id),
+    ).bind(manifest.id, visibility, forceUpdate ? 1 : 0, JSON.stringify(tags), now, now, actor.id),
     // 当前只保留最新版本：移除旧版本记录，表结构仍保留 version / is_current 以支持未来多版本
     env.DB.prepare('DELETE FROM app_versions WHERE app_id = ?').bind(manifest.id),
     env.DB.prepare(
@@ -556,7 +645,7 @@ export async function uploadAppPackage(
       manifest.version,
       JSON.stringify(manifest),
       packageKey,
-      fileSize,
+      storedFileSize,
       sha256,
       iconKey,
       iconContentType,
@@ -597,15 +686,19 @@ export async function handleAdminUpdateApp(
   const existing = await env.DB.prepare('SELECT * FROM apps WHERE id = ?').bind(appId).first<{
     id: string
     visibility: AppVisibility
+    force_update: number
     tags_json: string
   }>()
   if (!existing) throw new HttpError(404, '应用不存在', 'app_not_found')
 
-  const body = await readJson<{ visibility?: unknown; tags?: unknown }>(request)
+  const body = await readJson<{ visibility?: unknown; tags?: unknown; forceUpdate?: unknown }>(request)
   const visibility = parseVisibility(body.visibility, existing.visibility)
   const tags = body.tags === undefined ? safeJsonParse<string[]>(existing.tags_json, []) : parseTags(body.tags)
-  await env.DB.prepare('UPDATE apps SET visibility = ?, tags_json = ?, updated_at = ? WHERE id = ?')
-    .bind(visibility, JSON.stringify(tags), Date.now(), appId)
+  const forceUpdate = parseForceUpdate(body.forceUpdate, existing.force_update === 1)
+  await env.DB.prepare(
+    'UPDATE apps SET visibility = ?, tags_json = ?, force_update = ?, updated_at = ? WHERE id = ?',
+  )
+    .bind(visibility, JSON.stringify(tags), forceUpdate ? 1 : 0, Date.now(), appId)
     .run()
 
   const row = await loadAppJoined(env, appId)

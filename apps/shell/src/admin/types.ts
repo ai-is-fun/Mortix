@@ -42,6 +42,7 @@ export interface AdminApp {
   author?: string
   themeColor?: string
   visibility: AppVisibility
+  forceUpdate: boolean
   tags: string[]
   iconUrl: string | null
   manifestUrl: string

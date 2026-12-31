@@ -35,6 +35,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const uploadVisibility = ref<AppVisibility>('public')
 const uploadTags = ref('')
+const uploadForceUpdate = ref(false)
 const uploading = ref(false)
 const uploadProgress = ref(0)
 const uploadError = ref<string | null>(null)
@@ -46,6 +47,7 @@ const parsedPackageInfo = ref<{
   version: string
   tags: string[]
   visibility?: AppVisibility
+  forceUpdate: boolean
 } | null>(null)
 let parseSeq = 0
 
@@ -57,6 +59,7 @@ const grantsError = ref<string | null>(null)
 const editingApp = ref<AdminApp | null>(null)
 const editVisibility = ref<AppVisibility>('protected')
 const editTags = ref('')
+const editForceUpdate = ref(false)
 const savingEdit = ref(false)
 const editError = ref<string | null>(null)
 
@@ -78,6 +81,7 @@ const uploadParseHint = computed(() => {
   const parts = [`${info.name} v${info.version}`]
   if (info.visibility) parts.push(`可见性 ${info.visibility}`)
   if (info.tags.length > 0) parts.push(`标签 ${info.tags.join('、')}`)
+  if (info.forceUpdate) parts.push('强制更新')
   return `已解析：${parts.join(' · ')}`
 })
 
@@ -117,6 +121,7 @@ async function setFile(file: File | null) {
   selectedFile.value = file
   uploadVisibility.value = 'public'
   uploadTags.value = ''
+  uploadForceUpdate.value = false
   parsingFile.value = true
   try {
     const buffer = await file.arrayBuffer()
@@ -126,12 +131,14 @@ async function setFile(file: File | null) {
     const manifest = pkg.manifest
     uploadVisibility.value = manifest.visibility ?? 'public'
     uploadTags.value = (manifest.tags ?? []).join(', ')
+    uploadForceUpdate.value = apps.value.find((app) => app.id === manifest.id)?.forceUpdate ?? false
     parsedPackageInfo.value = {
       id: manifest.id,
       name: manifest.name,
       version: manifest.version,
       tags: manifest.tags ?? [],
       visibility: manifest.visibility,
+      forceUpdate: uploadForceUpdate.value,
     }
   } catch (err) {
     if (seq !== parseSeq) return
@@ -170,6 +177,7 @@ async function handleUpload() {
       selectedFile.value,
       uploadVisibility.value,
       uploadTags.value,
+      uploadForceUpdate.value,
       (percent) => {
         uploadProgress.value = percent
       },
@@ -177,6 +185,7 @@ async function handleUpload() {
     parseSeq++
     selectedFile.value = null
     uploadTags.value = ''
+    uploadForceUpdate.value = false
     parsedPackageInfo.value = null
     parsingFile.value = false
     emit('notify', `已发布应用「${app.name}」v${app.version}`, 'success')
@@ -217,10 +226,26 @@ function parseTagInput(raw: string): string[] {
   return result
 }
 
+async function handleForceUpdateChange(app: AdminApp, event: Event) {
+  const input = event.target as HTMLInputElement
+  const next = input.checked
+  try {
+    const updated = await updateApp(app.id, { forceUpdate: next })
+    const idx = apps.value.findIndex((item) => item.id === app.id)
+    if (idx >= 0) apps.value[idx] = { ...apps.value[idx]!, ...updated }
+    emit('notify', `「${app.name}」强制更新已${next ? '开启' : '关闭'}`, 'success')
+    emit('changed')
+  } catch (err) {
+    input.checked = app.forceUpdate
+    emit('notify', err instanceof Error ? err.message : '更新强制更新设置失败', 'error')
+  }
+}
+
 function openEdit(app: AdminApp) {
   editingApp.value = app
   editVisibility.value = app.visibility
   editTags.value = app.tags.join(', ')
+  editForceUpdate.value = app.forceUpdate
   editError.value = null
 }
 
@@ -233,6 +258,7 @@ async function handleSaveEdit() {
     const updated = await updateApp(target.id, {
       visibility: editVisibility.value,
       tags: parseTagInput(editTags.value),
+      forceUpdate: editForceUpdate.value,
     })
     const idx = apps.value.findIndex((item) => item.id === target.id)
     if (idx >= 0) apps.value[idx] = { ...apps.value[idx]!, ...updated }
@@ -320,7 +346,7 @@ onMounted(() => {
       <div>
         <h1 class="page-title">应用管理</h1>
         <p class="page-subtitle">
-          上传 Mortix 子应用 .zip 安装包并管理可见性。应用仅保留最新版本，重复上传同 id 应用会更新版本并覆盖旧包。
+          上传 Mortix 子应用 .zip 安装包并管理可见性、强制更新设置。应用仅保留最新版本，重复上传同 id 应用会更新版本并覆盖旧包。
         </p>
       </div>
       <div class="head-actions">
@@ -392,6 +418,20 @@ onMounted(() => {
             选择应用包后会自动解析 mortix-manifest.json 的 tags 并填入此处，可继续修改；服务端会与旧版本已设置的标签合并去重。
           </span>
         </label>
+        <label class="field">
+          <span class="field-label">强制更新</span>
+          <span class="checkbox-inline">
+            <input
+              v-model="uploadForceUpdate"
+              type="checkbox"
+              :disabled="uploading || parsingFile"
+            />
+            <span>新版本发布后强制旧版本用户升级</span>
+          </span>
+          <span class="field-hint">
+            更新已有应用时自动带入当前设置；应用包清单中的 forceUpdate 声明会被忽略，以管理端设置为准。
+          </span>
+        </label>
       </div>
 
       <div v-if="uploading" class="progress-box">
@@ -447,6 +487,7 @@ onMounted(() => {
               <span class="badge" :class="`badge-${app.visibility}`">
                 {{ visibilityLabel(app.visibility) }}
               </span>
+              <span v-if="app.forceUpdate" class="badge badge-force">强制更新</span>
             </div>
             <p class="app-desc">{{ app.description || '暂无描述' }}</p>
             <div class="app-meta muted">
@@ -473,6 +514,15 @@ onMounted(() => {
               <option value="protected">protected · 授权可装</option>
               <option value="private">private · 私有</option>
             </select>
+          </label>
+
+          <label class="inline-control">
+            <span class="field-label">强制更新</span>
+            <input
+              type="checkbox"
+              :checked="app.forceUpdate"
+              @change="handleForceUpdateChange(app, $event)"
+            />
           </label>
 
           <div class="app-actions">
@@ -522,6 +572,13 @@ onMounted(() => {
                 :disabled="savingEdit"
               />
               <span class="field-hint">最多 20 个标签，自动去重；留空表示清除标签。</span>
+            </label>
+            <label class="field">
+              <span class="field-label">强制更新</span>
+              <span class="checkbox-inline">
+                <input v-model="editForceUpdate" type="checkbox" :disabled="savingEdit" />
+                <span>开启后，已安装旧版本的用户必须更新后才能继续使用</span>
+              </span>
             </label>
             <p v-if="editError" class="error-banner">{{ editError }}</p>
             <div class="modal-foot">
@@ -685,8 +742,17 @@ onMounted(() => {
 
 .upload-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
+}
+
+.checkbox-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--text-primary);
 }
 
 .progress-box {

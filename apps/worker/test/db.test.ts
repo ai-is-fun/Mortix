@@ -67,6 +67,8 @@ describe('worker schema auto-migration', () => {
     expect(fake.applied.has('001_initial_schema')).toBe(true)
     expect(fake.applied.has('002_settings')).toBe(true)
     expect(fake.applied.has('004_launcher_order')).toBe(true)
+    expect(fake.applied.has('005_app_force_update')).toBe(true)
+    expect(fake.executed.some((sql) => sql.includes('ALTER TABLE apps ADD COLUMN force_update'))).toBe(true)
 
     const executedCount = fake.executed.length
     await ensureSchemaForDb(db)

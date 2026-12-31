@@ -59,6 +59,12 @@
   color: var(--text-muted);
 }
 
+.badge-force {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
+}
+
 .muted {
   color: var(--text-muted);
 }

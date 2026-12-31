@@ -85,7 +85,7 @@
 
 - SDK 版本随宿主一起发布，注入的 runtime 带明确版本号，子应用可读取 `mortix.sdkVersion`，`mortix.getInfo()` 同时返回 `sdkVersion` 与 `hostVersion`。
 - 子应用 manifest 可声明 `minHostVersion`；宿主在安装、更新与启动（含 SW 虚拟主机）阶段校验，不兼容时拒绝安装/更新并给出明确提示。
-- 子应用 manifest 可声明 `forceUpdate: true`；宿主会跳过自动更新开关强制更新，更新完成前阻止旧版本打开，更新弹窗不可取消。
+- 强制更新由管理员在 Mortix 管理中心的「应用管理」中按应用开启（`apps.force_update`），宿主会跳过自动更新开关强制更新，更新完成前阻止旧版本打开，更新弹窗不可取消；应用包清单中的 `forceUpdate` 声明会被忽略。
 - 线上宿主运行时版本可通过 `/api/host/version`（或构建产物 `host-version.json`）核对 `version`、`shellVersion`、`runtimeSha256` 与 `sourceCommit`，仓库提供 `pnpm verify:host <URL>` 与本地 HEAD 比对。
 - 旧子应用的 vendored client 在过渡期内继续工作，但技能与文档明确禁止再新增自建同步实现。
 - 过渡期结束后移除 `skills/create-mortix-app/assets/mortix-client.ts`，改为由 SDK 构建产物生成或直接不再分发。

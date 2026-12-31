@@ -130,6 +130,12 @@ const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    id: '005_app_force_update',
+    statements: [
+      'ALTER TABLE apps ADD COLUMN force_update INTEGER NOT NULL DEFAULT 0',
+    ],
+  },
 ]
 
 const readyDatabases = new WeakSet<D1Database>()
